@@ -6,6 +6,8 @@ Each release runs as the image tagged with its commit, shown by `/api/health`.
 ## Unreleased
 
 ### Changed
+- New logo: an orange tick between code brackets, for "the model writes, code marks". The header
+  uses the favicon file, so the two always match. The link preview image shows it too.
 - The author's name on the home, privacy and terms pages links to https://devesh-singh.com/.
 - The engineering page says who built it, under the title and in the footer.
 - The signed-in visitor's name in the header reads "Signed in as …", so it isn't mistaken for the author's credit.

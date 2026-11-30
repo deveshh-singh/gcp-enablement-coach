@@ -60,8 +60,8 @@ a { color: var(--accent-text); }
 /* Header */
 header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 20px 0; border-bottom: 1px solid var(--line1); }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
-.mark { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); position: relative; flex: none; }
-.mark::after { content: ""; position: absolute; left: 9px; top: 5px; width: 6px; height: 11px; border: solid var(--on-accent); border-width: 0 2.6px 2.6px 0; transform: rotate(45deg); }
+/* The logo is the favicon, so the header and the browser tab always match: a tick between code brackets. */
+.mark { width: 26px; height: 26px; flex: none; background: url(/favicon.svg) center / contain no-repeat; }
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font-size: .9rem; }
 .account a { color: var(--muted); text-decoration: none; }
 .account a:hover { color: var(--ink); }
