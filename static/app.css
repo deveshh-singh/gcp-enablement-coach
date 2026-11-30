@@ -65,7 +65,8 @@ header.top { display: flex; flex-wrap: wrap; align-items: center; justify-conten
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font-size: .9rem; }
 .account a { color: var(--muted); text-decoration: none; }
 .account a:hover { color: var(--ink); }
-.who { color: var(--ink); font-weight: 500; }
+.who { color: var(--muted); }
+.who-name { color: var(--ink); font-weight: 500; }
 .text-button { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; min-height: 32px; }
 
 /* Buttons */

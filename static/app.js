@@ -43,11 +43,13 @@ let user = null;
 
 function showAccount(next) {
   user = next;
-  const name = user ? user.displayName || user.email || "Signed in" : "";
+  // The visitor's own name, from their Google account. It's labelled, so it isn't read as the author.
+  const name = user ? user.displayName || user.email || "" : "";
   $("locked-panel").hidden = Boolean(user);
   $("own-panel").hidden = !user;
+  $("account-label").textContent = name ? "Signed in as" : "Signed in";
   $("account-name").textContent = name;
-  $("account-name").hidden = !user;
+  $("account").hidden = !user;
   $("sign-out").hidden = !user;
   $("header-sign-in").hidden = Boolean(user);
 }
