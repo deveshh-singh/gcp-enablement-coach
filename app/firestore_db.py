@@ -14,7 +14,7 @@ from typing import Any
 from app.config import settings
 
 # Requests arriving together can make Firestore abort each other's transactions.
-TRANSACTION_ATTEMPTS = 10
+TRANSACTION_ATTEMPTS = 20
 
 
 @functools.cache
@@ -45,8 +45,19 @@ def is_contention(error: Exception) -> bool:
 
 def backoff(attempt: int) -> float:
     """Random wait that grows with each try ("full jitter"), so that requests which
-    collided spread out instead of colliding again, capped at one second."""
-    return random.uniform(0, min(1.0, 0.05 * 2**attempt))  # noqa: S311 - jitter, not security
+    collided spread out instead of colliding again, capped at two seconds."""
+    return random.uniform(0, min(2.0, 0.05 * 2**attempt))  # noqa: S311 - jitter, not security
+
+
+def transaction(client: Any) -> Any:
+    """A transaction that tries its commit once.
+
+    The library would otherwise retry a failed commit up to five times at once,
+    with no wait, so requests that collided collide again. With one attempt here,
+    every retry goes through retry_when_contended, which waits a random, growing
+    time first.
+    """
+    return client.transaction(max_attempts=1)
 
 
 def retry_when_contended(attempt: Callable[[], str], sleep: Callable[[float], None] = time.sleep) -> str:

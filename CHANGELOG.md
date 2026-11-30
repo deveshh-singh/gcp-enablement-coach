@@ -13,7 +13,10 @@ Production readiness.
   instance. They're now stored in Firestore with a one-hour expiry (ADR 5).
 - With ten requests at once, Firestore's client gave up after five commit attempts and
   raised an error the retry didn't catch, so requests failed. Found by the new emulator
-  tests. Contention is now retried with growing random waits.
+  tests. The first fix was still unreliable on CI's slower machines: the client's own
+  retries come immediately, so colliding requests collided again. The client now tries
+  each commit once, and every retry waits a random, growing time (full jitter), up to
+  20 tries.
 - The per-visitor hourly limit reset on every restart. It's now counted in Firestore,
   under a hash that changes every hour, never the raw address.
 

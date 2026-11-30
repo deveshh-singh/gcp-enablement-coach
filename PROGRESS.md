@@ -57,7 +57,8 @@
   had been pinned to one instance, which hid the problem; it can now run three.
 - Concurrency tests against the Firestore emulator found that ten requests at once
   exhausted the client's own commit retries with a `ValueError` the code didn't catch.
-  Contention is now retried with exponential backoff and full jitter.
+  The first fix was flaky in CI because the library's retries are immediate. Transactions
+  now commit once, and every retry uses exponential backoff with full jitter.
 - CI and keyless CD (Workload Identity Federation), staging, a no-traffic candidate
   revision with smoke tests, and an approval before production.
 - Terraform for all infrastructure, importing what was made by hand. The dry run showed

@@ -136,5 +136,5 @@ def test_other_errors_are_not_retried():
     assert len(calls) == 1
 
 
-def test_waits_grow_but_stay_under_a_second():
-    assert all(0 <= backoff(n) <= min(1.0, 0.05 * 2**n) for n in range(10) for _ in range(50))
+def test_waits_grow_but_stay_under_two_seconds():
+    assert all(0 <= backoff(n) <= min(2.0, 0.05 * 2**n) for n in range(10) for _ in range(50))
