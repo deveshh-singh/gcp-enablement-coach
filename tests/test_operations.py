@@ -142,6 +142,19 @@ def test_the_service_serves_the_whole_site(stranger, path):
     assert stranger.get(path).status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/fonts/geist-latin.woff2", "/fonts/geist-mono-latin.woff2"])
+def test_the_fonts_are_served_from_this_site(stranger, path):
+    response = stranger.get(path)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "font/woff2"
+    assert "immutable" in response.headers["cache-control"]
+
+
+@pytest.mark.parametrize("path", ["/fonts/OFL.txt", "/fonts/..%2F..%2Fapp%2Fmain.py", "/fonts/missing.woff2"])
+def test_only_font_files_are_served_from_the_fonts_folder(stranger, path):
+    assert stranger.get(path).status_code == 404
+
+
 @pytest.mark.parametrize("path", ["/main.py", "/..%2Fapp%2Fmain.py", "/missing.js", "/_headers"])
 def test_only_site_files_are_served(stranger, path):
     assert stranger.get(path).status_code == 404

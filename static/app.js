@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const VIEWS = ["start-view", "loading-view", "quiz-view", "results-view"];
+// The right-hand pane of the app window shows one of these at a time. The left-hand
+// pane, where a quiz is started, stays in place.
+const VIEWS = ["idle-view", "loading-view", "quiz-view", "results-view"];
 const TABS = ["file", "link", "text"];
 
 let quiz = null;
@@ -15,10 +17,16 @@ function make(tag, className, text) {
   return element;
 }
 
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function bringIntoView(id) {
+  $(id).scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
+}
+
 function showView(id) {
   VIEWS.forEach((view) => { $(view).hidden = view !== id; });
-  $("how").hidden = id !== "start-view";
-  window.scrollTo(0, 0);
+  // On a phone the pane sits below the start controls, so take the visitor to it.
+  if (id !== "idle-view") bringIntoView("stage");
 }
 
 function showError(id, message) {
@@ -41,6 +49,7 @@ function showAccount(next) {
   $("account-name").textContent = name;
   $("account-name").hidden = !user;
   $("sign-out").hidden = !user;
+  $("header-sign-in").hidden = Boolean(user);
 }
 
 // Loaded here rather than in a script tag, so a failure leaves the samples working.
@@ -57,6 +66,7 @@ async function startSignIn() {
     };
     authSdk.onAuthStateChanged(auth, showAccount);
     $("sign-in").disabled = false;
+    $("header-sign-in").disabled = false;
   } catch {
     showError("start-error", "Sign-in isn't available right now, but the sample quizzes still work.");
   }
@@ -120,8 +130,9 @@ async function makeQuiz(title, request, note = JOB_NOTE) {
     showView("quiz-view");
     renderQuestion();
   } catch (error) {
-    showView("start-view");
+    showView("idle-view");
     showError("start-error", error.message);
+    bringIntoView("start-view");
   } finally {
     stopClock();
   }
@@ -130,9 +141,9 @@ async function makeQuiz(title, request, note = JOB_NOTE) {
 function renderJob(job) {
   $("job-box").hidden = !job;
   if (!job) return;
-  $("job-role").textContent = `Practice for: ${job.role}`;
+  $("job-role").textContent = job.role;
   $("job-closed").hidden = !job.closed;
-  $("job-topics").replaceChildren(...job.topics.map((topic) => make("span", "chip", topic)));
+  $("job-topics").replaceChildren(...job.topics.map((topic) => make("li", "", topic)));
 }
 
 function renderSources(job) {
@@ -192,13 +203,15 @@ function renderResults(result) {
   const circumference = 2 * Math.PI * 44;
   const share = result.total ? result.score / result.total : 0;
   $("ring-value").style.strokeDasharray = `${circumference * share} ${circumference}`;
+  // A zero-length stroke with round ends still draws a dot, so hide it at zero.
+  $("ring-value").toggleAttribute("hidden", share === 0);
   $("ring-text").textContent = `${result.score}/${result.total}`;
   $("ring").setAttribute("aria-label", `${result.score} out of ${result.total}`);
   $("score-title").textContent = `You scored ${result.score} out of ${result.total}`;
   $("score-note").textContent = scoreNote(result.score, result.total);
 
   const cards = result.results.map((item) => {
-    const card = make("article", `panel result ${item.correct ? "right" : "wrong"}`);
+    const card = make("article", `result ${item.correct ? "right" : "wrong"}`);
     card.append(make("p", "verdict", item.correct ? "Correct" : "Not quite"));
     card.append(make("h3", "", item.question));
     if (!item.correct) {
@@ -293,7 +306,7 @@ document.querySelectorAll("[data-sample]").forEach((button) => {
   });
 });
 
-$("sign-in").addEventListener("click", async () => {
+async function signIn() {
   showError("start-error", "");
   try {
     await firebase.signIn();
@@ -302,11 +315,14 @@ $("sign-in").addEventListener("click", async () => {
     if (changedTheirMind.includes(error.code)) return;
     showError("start-error", "Sign-in didn't finish. Please allow pop-ups for this site and try again.");
   }
-});
+}
+
+$("sign-in").addEventListener("click", signIn);
+$("header-sign-in").addEventListener("click", signIn);
 
 $("sign-out").addEventListener("click", async () => {
   await firebase.signOut();
-  showView("start-view");
+  showView("idle-view");
 });
 
 $("quiz-form").addEventListener("submit", (event) => {
@@ -322,9 +338,12 @@ $("back-button").addEventListener("click", () => { current -= 1; renderQuestion(
 $("leave-button").addEventListener("click", () => {
   const answered = answers.some((answer) => answer !== null);
   if (answered && !confirm("Leave this quiz? Your answers won't be kept.")) return;
-  showView("start-view");
+  showView("idle-view");
 });
-$("again-button").addEventListener("click", () => showView("start-view"));
+$("again-button").addEventListener("click", () => {
+  showView("idle-view");
+  bringIntoView("app");
+});
 
 // Shows which release is running. It also wakes the API, so a first quiz starts sooner.
 fetch(`${API}/api/health`)

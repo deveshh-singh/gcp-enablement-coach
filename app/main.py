@@ -309,6 +309,15 @@ def create_app(
         path, media_type = site_files[name]
         return FileResponse(path, media_type=media_type)
 
+    # The page's fonts, served from this site so no visitor's address goes to a font host.
+    font_files = {path.name: path for path in (STATIC / "fonts").glob("*.woff2")}
+
+    @app.get("/fonts/{name}", include_in_schema=False)
+    def font_file(name: str) -> FileResponse:
+        if name not in font_files:
+            raise HTTPException(404, "Not found.")
+        return FileResponse(font_files[name], media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
     @app.get(HEALTH_PATH)
     def health() -> dict:
         return {"status": "ok", "version": settings.version, "environment": settings.environment}

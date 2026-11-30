@@ -40,6 +40,11 @@ Production readiness.
   Dependabot.
 - **Pages:** privacy, terms and "How it's built". A link preview image. The loading screen
   shows elapsed time and the steps involved.
+- **Redesign:** a new look (direction B16 of the mock-ups): the app sits in a product
+  window on the home page, with a hero, "how it works" tiles and an engineering section
+  around it. Geist type served from this site (no third-party font host, so no visitor
+  address leaves for fonts), royal blue and orange, and a dark mode that follows the
+  visitor's setting.
 - **Docs:** runbook, security policy, architecture decision records, contributing guide.
 
 ### Changed
