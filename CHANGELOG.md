@@ -3,6 +3,11 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org).
 Each release runs as the image tagged with its commit, shown by `/api/health`.
 
+## Unreleased
+
+### Changed
+- The author's name on the home, privacy and terms pages links to https://devesh-singh.com/.
+
 ## 1.0.0 (30 November 2026)
 
 Production readiness.
