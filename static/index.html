@@ -3,159 +3,242 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Enablement Coach</title>
-<meta name="description" content="Turn a document, a web page or your own notes into a short quiz.">
+<title>Enablement Coach · quizzes you can trust, from anything you read</title>
+<meta name="description" content="Turn a document, a link or your notes into five checked questions. Paste a job posting to practise the skills the role needs.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#0f6b5c">
+<meta name="theme-color" content="#F4F6FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0F1C" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Enablement Coach">
-<meta property="og:description" content="Turn a document, a web page or a job posting into a five-question quiz. Built on Gemini and Google Cloud.">
+<meta property="og:description" content="Turn anything you read into a quiz you can trust. Built on Gemini and Google Cloud, marked in code.">
 <meta property="og:url" content="https://coach.devesh-singh.com/">
 <meta property="og:image" content="https://coach.devesh-singh.com/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <script src="/config.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#app">Skip to the quiz</a>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><img src="/favicon.svg" alt=""><span>Enablement Coach</span></div>
-    <div class="account">
-      <span id="account-name" hidden></span>
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Enablement Coach</a>
+    <nav class="account" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="/engineering.html">Engineering</a>
+      <a href="https://github.com/deveshh-singh/gcp-enablement-coach">GitHub</a>
+      <span id="account-name" class="who" hidden></span>
       <button class="text-button" id="sign-out" type="button" hidden>Sign out</button>
-      <a href="https://github.com/deveshh-singh/gcp-enablement-coach">Source code</a>
-    </div>
+      <button class="button dark small" id="header-sign-in" type="button" disabled>Sign in</button>
+    </nav>
   </header>
 
   <main>
-    <section id="start-view">
-      <div class="hero">
-        <h1>Find out what you really took in.</h1>
-        <p>Give it a document, a web page or your own notes for a quiz on what it says. Give it a job posting and it researches the key skills, so you can practise for the role.</p>
-      </div>
-
-      <p class="error top-error" id="start-error" role="alert" hidden></p>
-
-      <div class="panel card">
-        <h2>Try it now, with no sign-in</h2>
-        <p>Gemini wrote these quizzes in advance, so they open straight away.</p>
-        <div class="actions">
-          <button class="primary" data-sample="google-cloud-basics" type="button">Google Cloud basics</button>
-          <button class="secondary" data-sample="sample-job-posting" type="button">Practise for a sample job</button>
-        </div>
-      </div>
-
-      <div class="panel card own" id="locked-panel">
-        <h2>Use your own material</h2>
-        <p>Sign in to make a quiz from a file, a link or your own text, including a real job posting.</p>
-        <div class="actions"><button class="primary" id="sign-in" type="button" disabled>Sign in with Google</button></div>
-        <p class="hint">Google shares your name and email address with this app. Firebase keeps them so you can sign in again. The app itself stores only a random ID, to count your daily limit of 30 model calls.</p>
-      </div>
-
-      <div class="panel own" id="own-panel" hidden>
-        <div class="tabs" role="tablist" aria-label="Choose your material">
-          <button class="tab" role="tab" id="tab-file" aria-controls="body-file" aria-selected="true" type="button">Upload a file</button>
-          <button class="tab" role="tab" id="tab-link" aria-controls="body-link" aria-selected="false" type="button" tabindex="-1">Paste a link</button>
-          <button class="tab" role="tab" id="tab-text" aria-controls="body-text" aria-selected="false" type="button" tabindex="-1">Paste text</button>
-        </div>
-
-        <div class="tab-body" id="body-file" role="tabpanel" aria-labelledby="tab-file">
-          <input id="file-input" type="file" accept=".pdf,.docx,.txt,.md" hidden>
-          <button class="drop" id="drop" type="button">
-            <strong id="drop-title">Choose a file, or drop it here</strong>
-            <span id="drop-note">PDF, Word (.docx), .txt or .md, up to 5 MB</span>
-          </button>
-        </div>
-
-        <form class="tab-body" id="body-link" role="tabpanel" aria-labelledby="tab-link" hidden>
-          <label class="field" for="link-input">Link to a public page</label>
-          <input id="link-input" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/article">
-          <p class="hint">Paste a job posting to practise its key skills, or use an article or documentation. Pages behind a login can't be read.</p>
-          <div class="actions"><button class="primary" type="submit">Make my quiz</button></div>
-        </form>
-
-        <form class="tab-body" id="body-text" role="tabpanel" aria-labelledby="tab-text" hidden>
-          <label class="field" for="text-input">Your text</label>
-          <textarea id="text-input" placeholder="Paste at least a few sentences."></textarea>
-          <div class="actions"><button class="primary" type="submit">Make my quiz</button></div>
-        </form>
-
-        <p class="notice">This app doesn't save your document. It's sent to Gemini to write the questions, and the quiz is kept for up to an hour so it can be marked. For a job posting, its key skills are searched on the web. Please don't upload anything confidential.</p>
+    <section class="hero">
+      <p class="pill"><span class="dot" aria-hidden="true"></span>Gemini on Vertex AI · marked in code</p>
+      <h1>Turn anything you read into a quiz you can trust.</h1>
+      <p class="lede">A document, a link or your notes becomes five checked questions. A job posting becomes practice on the skills the role needs.</p>
+      <div class="actions centre">
+        <button class="button primary large" data-sample="google-cloud-basics" type="button">Try a sample quiz <span class="arrow" aria-hidden="true"></span></button>
+        <a class="button outline large" href="#own">Use your own material</a>
       </div>
     </section>
 
-    <section id="loading-view" class="panel loading" hidden aria-live="polite">
-      <div class="spinner" aria-hidden="true"></div>
-      <h2 id="loading-title">Writing your questions</h2>
-      <p id="loading-note">This usually takes under a minute.</p>
-      <p class="elapsed" id="loading-elapsed" aria-hidden="true"></p>
-      <ol class="pipeline" id="loading-steps" aria-label="What happens while you wait">
-        <li>Gemini reads the material</li>
-        <li>It checks whether it's a job posting, and researches the skills if so</li>
-        <li>It writes the questions</li>
-        <li>Code checks every question, and asks again if too few pass</li>
-      </ol>
-    </section>
+    <section class="window" id="app" aria-label="Enablement Coach">
+      <div class="chrome" aria-hidden="true"><span></span><span></span><span></span><b>coach.devesh-singh.com</b></div>
+      <div class="panes">
+        <div class="pane start" id="start-view">
+          <p class="error" id="start-error" role="alert" hidden></p>
 
-    <section id="quiz-view" hidden>
-      <form class="panel quiz" id="quiz-form">
-        <div class="count"><span id="count-text"></span><button class="text-button" id="leave-button" type="button">Back to start</button></div>
-        <div class="bar" aria-hidden="true"><span id="bar"></span></div>
-        <div class="job" id="job-box" hidden>
-          <p id="job-role"></p>
-          <div class="chips" id="job-topics"></div>
-          <small class="closed" id="job-closed" hidden>The page says this role has been filled or closed, but you can still practise its skills.</small>
-        </div>
-        <div id="question-holder"></div>
-        <div class="nav">
-          <button class="secondary" id="back-button" type="button">Back</button>
-          <button class="primary" id="next-button" type="submit">Next</button>
-        </div>
-        <p class="error" id="quiz-error" role="alert" hidden></p>
-      </form>
-    </section>
+          <h2 class="pane-title">Start with a sample</h2>
+          <p class="pane-note">Written in advance by Gemini, so they open straight away. No sign-in.</p>
+          <div class="samples">
+            <button class="button outline" data-sample="google-cloud-basics" type="button">Google Cloud basics</button>
+            <button class="button outline" data-sample="sample-job-posting" type="button">Practise for a sample job</button>
+          </div>
 
-    <section id="results-view" hidden>
-      <div class="panel score">
-        <svg class="ring" viewBox="0 0 104 104" role="img" id="ring">
-          <circle class="track" cx="52" cy="52" r="44"></circle>
-          <circle class="value" id="ring-value" cx="52" cy="52" r="44"></circle>
-          <text x="52" y="61" id="ring-text"></text>
-        </svg>
-        <div>
-          <h2 id="score-title" tabindex="-1"></h2>
-          <p id="score-note"></p>
+          <h2 class="pane-title" id="own">Or use your own material</h2>
+          <div id="locked-panel">
+            <p class="pane-note">Sign in to make a quiz from a file, a link or your own text, including a real job posting.</p>
+            <button class="button primary" id="sign-in" type="button" disabled>Sign in with Google</button>
+            <p class="fine">Google shares your name and email address with this app. Firebase keeps them so you can sign in again. The app stores only a random ID, to count your daily limit of 30 model calls.</p>
+          </div>
+
+          <div id="own-panel" hidden>
+            <div class="segments" role="tablist" aria-label="Choose your material">
+              <button class="segment" role="tab" id="tab-file" aria-controls="body-file" aria-selected="true" type="button">Upload a file</button>
+              <button class="segment" role="tab" id="tab-link" aria-controls="body-link" aria-selected="false" type="button" tabindex="-1">Paste a link</button>
+              <button class="segment" role="tab" id="tab-text" aria-controls="body-text" aria-selected="false" type="button" tabindex="-1">Paste text</button>
+            </div>
+
+            <div class="tab-body" id="body-file" role="tabpanel" aria-labelledby="tab-file">
+              <input id="file-input" type="file" accept=".pdf,.docx,.txt,.md" hidden>
+              <button class="drop" id="drop" type="button">
+                <strong>Choose a file, or drop it here</strong>
+                <span>PDF, Word (.docx), .txt or .md, up to 5 MB</span>
+              </button>
+            </div>
+
+            <form class="tab-body" id="body-link" role="tabpanel" aria-labelledby="tab-link" hidden>
+              <label class="field" for="link-input">Link to a public page</label>
+              <input id="link-input" type="url" inputmode="url" autocomplete="off" placeholder="https://jobs.example.com/ai-solutions-engineer">
+              <p class="fine">Paste a job posting to practise its key skills, or use an article or documentation. Pages behind a login can't be read.</p>
+              <button class="button primary" type="submit">Make my quiz</button>
+            </form>
+
+            <form class="tab-body" id="body-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+              <label class="field" for="text-input">Your text</label>
+              <textarea id="text-input" placeholder="Paste at least a few sentences."></textarea>
+              <button class="button primary" type="submit">Make my quiz</button>
+            </form>
+
+            <p class="fine">Your document isn't saved. It's sent to Gemini to write the questions, and the quiz is kept for an hour so it can be marked. Please don't upload anything confidential.</p>
+          </div>
+        </div>
+
+        <div class="pane stage" id="stage" tabindex="-1">
+          <section id="idle-view" class="idle">
+            <p class="mono">QUESTIONS APPEAR HERE</p>
+            <p class="idle-title">Pick a sample, or add your own material.</p>
+            <ul class="ticks">
+              <li>Five questions, each checked by code</li>
+              <li>Options shuffled, so there's no pattern to guess</li>
+              <li>Answers stay on the server until you submit</li>
+            </ul>
+          </section>
+
+          <section id="loading-view" class="loading" hidden aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <h2 id="loading-title">Writing your questions</h2>
+            <p id="loading-note">This usually takes under a minute.</p>
+            <p class="mono" id="loading-elapsed" aria-hidden="true"></p>
+            <ol class="pipeline" id="loading-steps" aria-label="What happens while you wait">
+              <li>Gemini reads the material</li>
+              <li>It checks whether it's a job posting, and researches the skills if so</li>
+              <li>It writes the questions</li>
+              <li>Code checks every question, and asks again if too few pass</li>
+            </ol>
+          </section>
+
+          <section id="quiz-view" hidden>
+            <form id="quiz-form">
+              <div class="count"><span id="count-text" class="mono"></span><button class="text-button" id="leave-button" type="button">Back to start</button></div>
+              <div class="bar" aria-hidden="true"><span id="bar"></span></div>
+              <div class="job" id="job-box" hidden>
+                <p class="mono job-label">job posting detected</p>
+                <p class="job-role" id="job-role"></p>
+                <ul class="job-topics" id="job-topics"></ul>
+                <small class="closed" id="job-closed" hidden>The page says this role has been filled or closed, but you can still practise its skills.</small>
+              </div>
+              <div id="question-holder"></div>
+              <div class="nav">
+                <span class="fine">Answers stay on the server until you submit.</span>
+                <span class="nav-buttons">
+                  <button class="button outline" id="back-button" type="button">Back</button>
+                  <button class="button dark" id="next-button" type="submit">Next</button>
+                </span>
+              </div>
+              <p class="error" id="quiz-error" role="alert" hidden></p>
+            </form>
+          </section>
+
+          <section id="results-view" hidden>
+            <div class="score">
+              <svg class="ring" viewBox="0 0 104 104" role="img" id="ring">
+                <circle class="track" cx="52" cy="52" r="44"></circle>
+                <circle class="value" id="ring-value" cx="52" cy="52" r="44"></circle>
+                <text x="52" y="61" id="ring-text"></text>
+              </svg>
+              <div>
+                <h2 id="score-title" tabindex="-1"></h2>
+                <p id="score-note"></p>
+              </div>
+            </div>
+            <div id="result-list"></div>
+            <div class="sources" id="sources-box" hidden>
+              <h3>Where this came from</h3>
+              <p>Written from web search results, so check anything important.</p>
+              <ul id="sources-list"></ul>
+            </div>
+            <div class="actions"><button class="button primary" id="again-button" type="button">Make another quiz</button></div>
+          </section>
         </div>
       </div>
-      <div id="result-list"></div>
-      <div class="panel sources" id="sources-box" hidden>
-        <h3>Where this came from</h3>
-        <p>Written from web search results, so check anything important.</p>
-        <ul id="sources-list"></ul>
-      </div>
-      <div class="actions"><button class="primary" id="again-button" type="button">Make another quiz</button></div>
     </section>
 
-    <section class="how" id="how">
-      <h2>How it works</h2>
-      <ol class="steps">
-        <li><strong>Gemini reads your material</strong><span>Links are fetched by Gemini on Google Cloud, not by this app's server.</span></li>
-        <li><strong>A job posting gets extra research</strong><span>Gemini picks out the key skills and searches the web for each one.</span></li>
-        <li><strong>Gemini writes the questions</strong><span>It works only from your material or the research, in a fixed format.</span></li>
-        <li><strong>Code checks and marks everything</strong><span>Every question is validated, and answers stay on the server until you submit.</span></li>
-      </ol>
+    <section class="section" id="how" aria-labelledby="how-title">
+      <p class="eyebrow mono">// how it works</p>
+      <h2 id="how-title" class="section-title">The model writes the questions. Code decides if they're good enough, and does the marking.</h2>
+      <div class="tiles">
+        <div class="tile wide">
+          <h3>Job postings become interview practice</h3>
+          <p>Gemini names the role's key skills and researches each with Google Search. The questions test the skills, and every source is listed with your score.</p>
+          <div class="codeblock mono">
+            <span><i>role</i>    AI Solutions Engineer</span>
+            <span><i>skills</i>  RAG · LLM evaluation · Python and SQL · Docker</span>
+            <span><i>sources</i> listed after the quiz</span>
+          </div>
+        </div>
+        <div class="tile orange">
+          <p class="big">50/50</p>
+          <p>answers supported by the source in the latest evaluation, checked by a separate model judge.</p>
+        </div>
+        <div class="tile">
+          <p class="mono step">01 VALIDATE</p>
+          <h3>Every question checked</h3>
+          <p>Four different options, one correct among them. Too few pass? It asks again, up to three times.</p>
+        </div>
+        <div class="tile">
+          <p class="mono step">02 SHUFFLE</p>
+          <h3>No pattern to guess</h3>
+          <p>The model put the answer first 22 times in 50 and never fourth. The code shuffles every question.</p>
+        </div>
+        <div class="tile">
+          <p class="mono step">03 MARK</p>
+          <h3>Marked in code</h3>
+          <p>Answers never reach your browser before you submit. The model plays no part in the score.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section split" id="built" aria-labelledby="built-title">
+      <div>
+        <p class="eyebrow mono">// engineering</p>
+        <h2 id="built-title" class="section-title small">Every release proves itself before it gets traffic.</h2>
+        <p class="muted">Built once, deployed to staging, approved, then rolled out to a revision with no traffic and smoke tested at its own address. GitHub holds no Google key.</p>
+        <ul class="chips">
+          <li>Cloud Run</li><li>Firestore</li><li>Terraform</li><li>99% SLO</li><li>190+ tests</li>
+        </ul>
+        <a class="button outline" href="/engineering.html">Read how it's built</a>
+      </div>
+      <div class="terminal mono" role="img" aria-label="Example smoke test output: every check passes before traffic moves to the new release">
+        <p class="prompt">$ scripts/smoke.sh $CANDIDATE_URL</p>
+        <p><b>ok</b>    runs the new version</p>
+        <p><b>ok</b>    ready (Firestore answers)</p>
+        <p><b>ok</b>    the sample sends no answers</p>
+        <p><b>ok</b>    own material needs sign-in</p>
+        <p><b>ok</b>    a forged token is refused</p>
+        <p><b>ok</b>    CSP has no unsafe-inline</p>
+        <p class="done">all checks passed → moving traffic to candidate</p>
+      </div>
+    </section>
+
+    <section class="cta" aria-labelledby="cta-title">
+      <h2 id="cta-title">Five questions. About twenty seconds.</h2>
+      <p class="muted">Start with a sample, no sign-in needed.</p>
+      <button class="button primary large" data-sample="google-cloud-basics" type="button">Try a sample quiz</button>
     </section>
   </main>
 
   <footer>
+    <span>Enablement Coach · a personal project by Devesh Singh. <span id="version"></span></span>
     <nav aria-label="About this site">
-      <a href="/engineering.html">How it's built</a>
+      <a href="/engineering.html">Engineering</a>
       <a href="/privacy.html">Privacy</a>
       <a href="/terms.html">Terms</a>
-      <a href="https://github.com/deveshh-singh/gcp-enablement-coach">Source code</a>
+      <a href="https://github.com/deveshh-singh/gcp-enablement-coach">GitHub</a>
     </nav>
-    <p>Daily limits keep the running cost under control. <span id="version"></span></p>
   </footer>
 </div>
 </body>
