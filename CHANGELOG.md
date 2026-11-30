@@ -3,11 +3,16 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org).
 Each release runs as the image tagged with its commit, shown by `/api/health`.
 
-## 1.0.0 (unreleased)
+## 1.0.0 (30 November 2026)
 
 Production readiness.
 
 ### Fixed
+- The release pipeline asked for production approval twice, once for the API and again
+  for the page. The page is now published in the same job, after the API's smoke test.
+- `terraform plan` always showed a change to the dashboard, because Google's API fills in
+  defaults. The dashboard is now written the way the API returns it, so a clean plan says
+  "No changes".
 - Quizzes in progress were held in one instance's memory, so a quiz could be lost when
   Cloud Run stopped an idle instance, and the service couldn't safely run more than one
   instance. They're now stored in Firestore with a one-hour expiry (ADR 5).
