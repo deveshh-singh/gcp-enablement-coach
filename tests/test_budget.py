@@ -3,11 +3,12 @@
 import pytest
 from google.api_core.exceptions import Aborted
 
-from app.budget import DAY_USED, OK, USER_USED, MemoryBudget, retry_when_contended
+from app.budget import DAY_USED, OK, USER_USED, MemoryBudget
 from app.coach import (
     Coach,
     UserLimitReached,
 )
+from app.firestore_db import backoff, retry_when_contended
 from tests.helpers import (
     LONG_TEXT,
     SAMPLES,
@@ -136,6 +137,4 @@ def test_other_errors_are_not_retried():
 
 
 def test_waits_grow_but_stay_under_a_second():
-    from app.budget import backoff
-
     assert all(0 <= backoff(n) <= min(1.0, 0.05 * 2**n) for n in range(10) for _ in range(50))

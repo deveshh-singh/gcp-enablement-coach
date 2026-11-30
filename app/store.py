@@ -12,7 +12,6 @@ the time itself and treats an expired quiz as gone.
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import hashlib
 import threading
 import time
@@ -20,35 +19,21 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from app.budget import retry_when_contended
-from app.config import settings
-
-
-@functools.cache
-def firestore_client() -> Any:
-    """One client for the process. It's thread-safe and keeps its connections open."""
-    from google.cloud import firestore
-
-    return firestore.Client()
-
-
-def collection_name(name: str) -> str:
-    return settings.firestore_prefix + name
+from app.firestore_db import collection_name, firestore_client, retry_when_contended
 
 
 class QuizStore(Protocol):
-    def save(self, quiz_id: str, quiz: dict) -> None: ...
+    def save(self, quiz_id: str, quiz: dict) -> None:
+        """Keep the quiz, with its answers, until it expires."""
 
     def load(self, quiz_id: str) -> dict | None:
         """Return the quiz, or None if it has expired or never existed."""
-        ...
 
 
 class VisitorCounter(Protocol):
     def allow(self, visitor: str, limit: int) -> bool:
         """Count one quiz for this visitor in the current hour. Return False, and
         count nothing, if they have already made `limit` quizzes this hour."""
-        ...
 
 
 class MemoryQuizStore:

@@ -75,7 +75,7 @@ def test_no_inline_script_or_style_is_allowed():
 @pytest.mark.parametrize("page", PAGES)
 def test_pages_have_no_inline_script_or_style(page):
     """The policy would block these, so they'd break the page if they crept back in."""
-    html = (STATIC / page).read_text()
+    html = (STATIC / page).read_text().lower()
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), "inline <script>"
     assert "<style" not in html
     assert " style=" not in html
