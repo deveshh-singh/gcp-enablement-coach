@@ -48,6 +48,7 @@ def test_a_signed_in_visitor_makes_a_quiz_from_text(page: Page, site, fake_fireb
     page.goto(site)
     page.get_by_role("button", name="Sign in with Google").click()
     expect(page.locator("#account-name")).to_have_text("Test Person")
+    expect(page.locator("#account")).to_have_text("Signed in as Test Person")
     page.get_by_role("tab", name="Paste text").click()
     page.get_by_label("Your text").fill(LONG_TEXT)
     calls_before = writer.calls
