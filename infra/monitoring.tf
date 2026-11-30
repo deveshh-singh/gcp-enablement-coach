@@ -250,6 +250,33 @@ resource "google_monitoring_alert_policy" "model_quality" {
   }
 }
 
+# Emails on any error logged by the production service, at most once an hour.
+# This replaces Error Reporting's notification setting, which can only be set in the console.
+resource "google_monitoring_alert_policy" "errors_logged" {
+  display_name = "Errors logged in production"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "A log line at ERROR or above"
+    condition_matched_log {
+      filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"coach-api\" AND severity>=ERROR"
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+    auto_close = "86400s"
+  }
+
+  notification_channels = local.channels
+  documentation {
+    content   = "The production service logged an error. Open Error Reporting to see it grouped, with the request ID. See RUNBOOK.md, \"Errors are rising\"."
+    mime_type = "text/markdown"
+  }
+}
+
 resource "google_monitoring_dashboard" "coach" {
   dashboard_json = jsonencode({
     displayName = "Enablement Coach"

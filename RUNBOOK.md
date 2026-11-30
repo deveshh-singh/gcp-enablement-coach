@@ -122,7 +122,10 @@ The month's spend has passed 50%, 90% or 100% of the budget, or is forecast to.
 - **Deploys:** there's no key to rotate. To stop GitHub deploying, disable the provider:
   `gcloud iam workload-identity-pools providers update-oidc github-actions --workload-identity-pool github --location global --disabled`.
 - **A user:** Firebase console → Authentication → disable the user.
-- **Cloudflare:** revoke and recreate the API token, then update the `CLOUDFLARE_API_TOKEN` secret in GitHub.
+- **Cloudflare:** the deploy token `github-actions-coach-deploy` expires on 30 November 2027.
+  Before then, or at once if it leaks: Cloudflare → My Profile → API Tokens → **Roll** it, then
+  `pbpaste | tr -d '\n' | gh secret set CLOUDFLARE_API_TOKEN`. A deploy that fails at
+  "Publish the page" with an authentication error usually means it expired.
 
 ## Deploy by hand, if the pipeline is broken
 

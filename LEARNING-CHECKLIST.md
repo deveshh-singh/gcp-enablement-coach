@@ -2,8 +2,9 @@
 
 This file has three parts:
 
-1. **Go live.** The steps that only you can do, in order, to put this work into production.
-   Each says what it is, why, how to do it and how to check it worked.
+1. **Go live.** The steps, in order, that put this work into production. They were all
+   done on 30 November 2026. Each one now records the exact commands that were run and how
+   to check the result, so you can review it and redo it yourself. The boxes are left for you.
 2. **Learn it by doing it.** Exercises that make you rebuild, break or watch each piece,
    so you understand it rather than just describe it.
 3. **Explain it.** The questions a recruiter or engineer is likely to ask, with the
@@ -70,68 +71,170 @@ Terraform starts managing them without recreating them.
 
 ### 1.4 Remove a role nobody uses
 
-The runtime account `coach-sa` has `roles/secretmanager.secretAccessor`, but the
+> **Done on 30 November 2026** with the command below.
+
+The runtime account `coach-sa` had `roles/secretmanager.secretAccessor`, but the
 project has no secrets and the code reads none.
 
 ```sh
 gcloud projects remove-iam-policy-binding enablement-coach-ds26 \
   --member serviceAccount:coach-sa@enablement-coach-ds26.iam.gserviceaccount.com \
-  --role roles/secretmanager.secretAccessor
+  --role roles/secretmanager.secretAccessor --condition=None
 ```
 
-- [ ] Done.
+**Check:** this lists exactly `aiplatform.user`, `datastore.user` and `logging.logWriter`.
+
+```sh
+gcloud projects get-iam-policy enablement-coach-ds26 '--flatten=bindings[].members' \
+  '--filter=bindings.members:coach-sa@' '--format=value(bindings.role)'
+```
+
+- [ ] Reviewed: I can say what each of the three remaining roles is for.
 
 **Why:** least privilege. If the service were ever compromised, every unused permission
 is something an attacker gets for free. It's also a concrete story: "I audited the IAM
 and removed a grant left over from setup."
 
+**Watch out in zsh:** `bindings[].members` must be quoted, or zsh treats `[]` as a file pattern.
+
 ### 1.5 Connect GitHub to Google, with no key
 
-In GitHub → the repository → **Settings → Secrets and variables → Actions → Variables**, add:
+> **Done on 30 November 2026** with the `gh` CLI. The browser route is GitHub → the
+> repository → **Settings → Secrets and variables → Actions → Variables**.
 
-| Variable | Value from `terraform output` |
-|---|---|
-| `GCP_PROJECT` | `GCP_PROJECT` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `GCP_WORKLOAD_IDENTITY_PROVIDER` |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | `GCP_DEPLOY_SERVICE_ACCOUNT` |
-| `API_URL` | `API_URL` |
+```sh
+gh variable set GCP_PROJECT --body enablement-coach-ds26
+gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --body "$(terraform -chdir=infra output -raw GCP_WORKLOAD_IDENTITY_PROVIDER)"
+gh variable set GCP_DEPLOY_SERVICE_ACCOUNT --body "$(terraform -chdir=infra output -raw GCP_DEPLOY_SERVICE_ACCOUNT)"
+gh variable set API_URL --body "$(terraform -chdir=infra output -raw API_URL)"
+```
 
-- [ ] Done. These aren't secret, which is the point: nothing here works outside a GitHub
-      Actions run on this repository's main branch.
+**Check:** `gh variable list` shows the four. `grep -n 'vars\.' .github/workflows/deploy.yml`
+shows where each is used.
+
+- [ ] Reviewed: I can explain why these are *variables* (public) and not *secrets*.
 
 **Why:** see ADR 6. GitHub signs a token for each run. Google checks it came from this
-repo's main branch and gives an hour of access. There's no key to leak.
+repo's main branch and gives an hour of access. There's no key to leak, so nothing
+here is secret: these values are useless outside a GitHub Actions run on this repo's `main`.
 
 ### 1.6 Connect GitHub to Cloudflare
 
-- [ ] Cloudflare dashboard → My Profile → API Tokens → Create Token → the **Edit Cloudflare
-      Workers** template, limited to your account and the `devesh-singh.com` zone.
-- [ ] In GitHub → Settings → Secrets → **Secrets** (not variables), add `CLOUDFLARE_API_TOKEN`
-      and `CLOUDFLARE_ACCOUNT_ID` (from the Workers overview page).
+> **Done on 30 November 2026.** The token is named `github-actions-coach-deploy` and
+> **expires on 30 November 2027**. Put a reminder in your calendar to rotate it.
+
+How it was made, in the Cloudflare dashboard → My Profile → **API Tokens** → Create Token:
+
+1. Template **Edit Cloudflare Workers**.
+2. Zone policy: *Specific zone* → `devesh-singh.com` (not all zones).
+3. Account policy: your one account (not "All accounts").
+4. Expiration: **1 year**. Continue to summary → Create Token.
+5. The token is shown once. It went straight from the clipboard into GitHub, without
+   being printed anywhere:
+
+```sh
+pbpaste | tr -d '\n' | gh secret set CLOUDFLARE_API_TOKEN
+gh secret set CLOUDFLARE_ACCOUNT_ID --body <account id>   # from the Workers overview page, or:
+curl -s -H "Authorization: Bearer $(pbpaste)" https://api.cloudflare.com/client/v4/accounts
+printf '' | pbcopy                                       # clear the clipboard afterwards
+```
+
+**Check:** the token is live and scoped (prints `active` and the expiry date):
+
+```sh
+curl -s -H "Authorization: Bearer <token>" https://api.cloudflare.com/client/v4/user/tokens/verify
+gh secret list    # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, values hidden
+```
+
+- [ ] Reviewed: I can find the token in Cloudflare and know how to roll or delete it (RUNBOOK.md, "Rotate or revoke access").
 
 **Why these are secrets and the Google values aren't:** this token works from anywhere
-until revoked. Limit its scope, and know how to revoke it (RUNBOOK.md).
+until it expires or is revoked. So it's limited to one zone and one account, it expires,
+and GitHub stores it encrypted and masks it in logs.
 
 ### 1.7 Add the release gate
 
-- [ ] GitHub → Settings → **Environments** → New environment `staging` (no rules).
-- [ ] New environment `production` → **Required reviewers**: you. Tick **Prevent self-review** off,
-      since you're the only reviewer. Under **Deployment branches**, choose **Selected branches**: `main`.
-- [ ] Settings → **Branches** → add a rule for `main`: require a pull request, require the
-      status checks `Lint and type check`, `Unit and Firestore tests`, `Browser tests`,
-      `Dependency audit`, `Container builds` and `Terraform format and validate`.
-- [ ] Settings → **Code security**: turn on Dependabot alerts, secret scanning, push
-      protection and private vulnerability reporting (`SECURITY.md` points to it).
+> **Done on 30 November 2026** through the GitHub API. The browser route is
+> Settings → **Environments**, **Branches** and **Code security**.
+
+```sh
+R=repos/deveshh-singh/gcp-enablement-coach
+
+# Environments: staging has no rules; production needs your approval, and only from main.
+gh api -X PUT $R/environments/staging
+gh api -X PUT $R/environments/production --input - <<'JSON'
+{"reviewers":[{"type":"User","id":36027486}],"prevent_self_review":false,
+ "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+gh api -X POST $R/environments/production/deployment-branch-policies -f name=main -f type=branch
+
+# main: changes only through a pull request whose checks all pass, for admins too.
+gh api -X PUT $R/branches/main/protection --input - <<'JSON'
+{"required_status_checks":{"strict":true,"checks":[
+  {"context":"Lint and type check"},{"context":"Unit and Firestore tests"},{"context":"Browser tests"},
+  {"context":"Dependency audit"},{"context":"Container builds"},{"context":"Terraform format and validate"},
+  {"context":"analyse (python)"},{"context":"analyse (javascript-typescript)"},{"context":"analyse (actions)"}]},
+ "enforce_admins":true,
+ "required_pull_request_reviews":{"required_approving_review_count":0,"dismiss_stale_reviews":true},
+ "restrictions":null,"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false,
+ "required_conversation_resolution":true}
+JSON
+
+# Code security
+gh api -X PATCH $R --input - <<'JSON'
+{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}
+JSON
+gh api -X PUT $R/vulnerability-alerts            # Dependabot alerts
+gh api -X PUT $R/automated-security-fixes        # Dependabot security pull requests
+gh api -X PUT $R/private-vulnerability-reporting # SECURITY.md points here
+```
+
+**Check:**
+
+```sh
+gh api $R/environments --jq '.environments[] | {name, rules: [.protection_rules[]?.type]}'
+gh api $R/branches/main/protection --jq '[.required_status_checks.checks[].context]'
+gh api $R --jq .security_and_analysis
+```
+
+- [ ] Reviewed: I can explain each protection rule and what it stops.
 
 **Why:** nothing reaches production without passing every check and a person saying yes.
 
+**Choices worth explaining:**
+- *0 required approvals* on pull requests, because you're the only developer and GitHub
+  doesn't let you approve your own. The human gate is the **production environment** instead.
+- *Enforce for admins*: even you can't push straight to `main`. That's what makes the
+  checks a guarantee rather than a habit.
+- *Linear history*: merges are rebase or squash, so `main` reads as a straight line.
+- The check names must match the job `name:` in the workflows exactly. Get them with `gh pr checks <number>`.
+
 ### 1.8 Let staging sign people in
 
-- [ ] Firebase console → Authentication → Settings → **Authorized domains** → add
-      `coach-api-staging-391985624624.asia-south1.run.app`.
+> **Done on 30 November 2026** through the Identity Toolkit API, which is what the
+> Firebase console uses. The browser route is Firebase console → Authentication →
+> Settings → **Authorized domains** → Add domain.
+
+```sh
+P=enablement-coach-ds26
+T=$(gcloud auth print-access-token)
+# Read the current list first, because the update replaces the whole list.
+curl -s -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" \
+  "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config" | jq .authorizedDomains
+curl -s -X PATCH -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" -H "Content-Type: application/json" \
+  "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config?updateMask=authorizedDomains" \
+  -d '{"authorizedDomains":["localhost","enablement-coach-ds26.firebaseapp.com","enablement-coach-ds26.web.app",
+       "coach.devesh-singh.com","coach-api-391985624624.asia-south1.run.app",
+       "coach-api-staging-391985624624.asia-south1.run.app"]}'
+```
+
+- [ ] Reviewed: the staging address is in the list in the Firebase console.
 
 **Why:** Firebase only completes a Google sign-in on sites you've listed. Staging is a
 full copy of the site on its own address.
+
+**Lesson:** `updateMask` means "only change this field", but the field itself is replaced
+whole. Read, add, write back, or you delete the other domains.
 
 ### 1.9 Ship it
 
@@ -160,10 +263,29 @@ Now that quizzes live in Firestore, any instance can mark any quiz.
 
 ### 1.11 Turn on the last alerts
 
-- [ ] Cloud Console → Error Reporting → **Configure notifications** → your email. Terraform
-      can't set this one.
-- [ ] Confirm the alert email arrived: Monitoring → Alerting → the notification channel →
-      **Send test notification**.
+> **Done on 30 November 2026, in code instead of the console.** Error Reporting's
+> "Configure notifications" can only be set by hand in the console, so the same alert is
+> now a Terraform resource: `google_monitoring_alert_policy.errors_logged` in
+> `infra/monitoring.tf`. It emails you when the production service logs anything at
+> ERROR or above, at most once an hour, and links to the runbook.
+
+```sh
+cd infra && terraform apply -var max_instances=1 -target google_monitoring_alert_policy.errors_logged
+```
+
+(`-target` applied only this alert. Use it sparingly: it's for one deliberate change, not a habit.)
+
+**Check:** Monitoring → Alerting → **Errors logged in production** exists, with your email channel.
+
+- [ ] Send yourself a test email: Monitoring → Alerting → Edit notification channels →
+      the email channel → **Send test notification**. Check it isn't in spam.
+- [ ] Optional: also turn on Error Reporting → **Configure notifications** in the console.
+      Sign in to Chrome with the Google account that owns the project first. Another account
+      gets "Permission denied".
+
+**Why:** an alert that lives in code is reviewed, versioned and recreated with everything
+else. One set by clicking is lost the day the project is rebuilt. "Log-match alert
+policy" is the phrase to know.
 
 ### 1.12 Mark the release
 
