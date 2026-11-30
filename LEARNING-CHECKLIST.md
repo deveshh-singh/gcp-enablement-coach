@@ -238,28 +238,66 @@ whole. Read, add, write back, or you delete the other domains.
 
 ### 1.9 Ship it
 
+> **Done on 30 November 2026.** PR #1 was merged by rebase, staging deployed and passed
+> its smoke test, production was approved, and release `0ad595c` went live.
+
 ```sh
-git push -u origin production-hardening
-gh pr create --fill
+gh pr checks 1 --watch                      # wait for every check
+gh pr merge 1 --rebase --delete-branch      # main needs linear history, so rebase or squash
+gh run list --workflow deploy.yml --limit 1 # the Deploy run the merge started
+scripts/smoke.sh https://coach-api-staging-391985624624.asia-south1.run.app
 ```
 
-- [ ] CI passes on the pull request. If something fails, read the log, fix it and push again.
-- [ ] Merge. The **Deploy** workflow builds, deploys to staging and smoke tests it.
-- [ ] Open the staging URL. Take a sample quiz, sign in, and make a quiz from pasted text.
-- [ ] Approve the production job in Actions. Watch it deploy with no traffic, smoke test
-      the candidate, move traffic, smoke test again, then publish the page.
-- [ ] On `https://coach.devesh-singh.com`: **sign in with Google** and make one quiz. This is
-      the one thing the automated tests can't prove, because they stand in for Firebase.
-- [ ] Open the browser's developer tools → Console. There should be no red
-      "Content Security Policy" errors. If there are, the message names what was blocked.
-- [ ] `make smoke` passes all checks, where today it fails four.
+Approving production from the terminal, instead of the **Review deployments** button in Actions:
+
+```sh
+R=repos/deveshh-singh/gcp-enablement-coach
+gh api $R/actions/runs/<run id>/pending_deployments --jq '.[] | .environment.name, .environment.id'
+gh api -X POST $R/actions/runs/<run id>/pending_deployments \
+  -F "environment_ids[]=<environment id>" -f state=approved -f comment="Staging checked."
+```
+
+What was checked:
+
+- [ ] Staging: smoke test passes, the sample quiz works in a browser, and the security policy allows
+      every address Firebase's sign-in needs (`curl -sD - -o /dev/null <staging url> | grep -i content-security`).
+- [ ] Production: `make smoke` passes all 10 checks (four failed before the release) and
+      `scripts/smoke_page.sh https://coach.devesh-singh.com` passes.
+- [ ] On `https://coach.devesh-singh.com`, signed in with Google: a quiz was made from pasted
+      text by Gemini, answered and marked. No "Content Security Policy" errors in the console.
+- [ ] Redo it yourself: sign out, **sign in with Google** with a real click, and make one quiz.
+
+**Two lessons from this release:**
+- **A click from automation can't open a pop-up.** Chrome only allows pop-ups from a real
+  user gesture, so the automated sign-in click on staging showed "allow pop-ups". This wasn't
+  a fault in the site. Firebase's sign-in is the one thing only a person can test.
+- **The pipeline asked for approval twice.** The page job also used the `production`
+  environment, so it waited for a second approval after the API was already live. Fixed by
+  publishing the page as steps in the same job. One release, one approval.
 
 ### 1.10 Allow more than one instance
 
+> **Done on 30 November 2026.** Production now runs up to 3 instances.
+
 Now that quizzes live in Firestore, any instance can mark any quiz.
 
-- [ ] `cd infra && terraform apply` (no `-var`, so `max_instances` is 3).
+```sh
+cd infra
+terraform plan -out tfplan     # expect max_instance_count 1 -> 3 and nothing else of note
+terraform apply tfplan
+gcloud run services describe coach-api --region asia-south1 \
+  --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'   # 3
+terraform plan                 # "No changes."
+```
+
+- [ ] Reviewed: a plan right after an apply says **No changes**.
 - [ ] Exercise 2.4 below proves it works across instances.
+
+**Lesson: drift that isn't real.** The plan kept showing a change to the dashboard after
+every apply. Google's API fills in defaults (`targetAxis = "Y1"`) and drops zero positions,
+so the stored JSON never matched the code. The fix was to write the dashboard the way the
+API returns it. A plan that always shows a change trains you to ignore plans, which is
+how a real change slips through.
 
 ### 1.11 Turn on the last alerts
 
@@ -289,14 +327,21 @@ policy" is the phrase to know.
 
 ### 1.12 Mark the release
 
+> **Done on 30 November 2026.** Tag `v1.0.0` and a GitHub release with the changelog's notes.
+
+The changelog's date goes in through a pull request, like any change to `main`. Then:
+
 ```sh
 git checkout main && git pull
 git tag -a v1.0.0 -m "Production readiness: see CHANGELOG.md"
 git push origin v1.0.0
-gh release create v1.0.0 --notes-file <(sed -n '/## 1.0.0/,/## 0.x/p' CHANGELOG.md | head -n -1)
+awk '/^## 1.0.0/{on=1; next} /^## 0.x/{on=0} on' CHANGELOG.md > /tmp/notes.md   # this release's section
+gh release create v1.0.0 --title "1.0.0: production readiness" --notes-file /tmp/notes.md
 ```
 
-- [ ] Change "1.0.0 (unreleased)" in `CHANGELOG.md` to the date.
+(`head -n -1` doesn't work on macOS, which is why this uses `awk`.)
+
+- [ ] Reviewed: the release is on the repository's front page, under **Releases**.
 - [ ] Put the links on your CV: the site, and **`https://coach.devesh-singh.com/engineering.html`**.
       The second one is written for exactly this reader.
 

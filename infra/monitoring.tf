@@ -278,18 +278,20 @@ resource "google_monitoring_alert_policy" "errors_logged" {
 }
 
 resource "google_monitoring_dashboard" "coach" {
+  # Written the way the API returns it (zero positions left out, the default axis spelled out),
+  # so that a plan with nothing to do says "No changes".
   dashboard_json = jsonencode({
     displayName = "Enablement Coach"
     mosaicLayout = {
       columns = 12
       tiles = [
         {
-          width = 6, height = 4, xPos = 0, yPos = 0
+          width = 6, height = 4
           widget = {
             title = "Requests by response class"
             xyChart = {
               dataSets = [{
-                plotType = "STACKED_BAR"
+                plotType = "STACKED_BAR", targetAxis = "Y1"
                 timeSeriesQuery = { timeSeriesFilter = {
                   filter      = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" resource.label.service_name=\"coach-api\""
                   aggregation = { alignmentPeriod = "300s", perSeriesAligner = "ALIGN_RATE", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["metric.label.response_code_class"] }
@@ -299,12 +301,12 @@ resource "google_monitoring_dashboard" "coach" {
           }
         },
         {
-          width = 6, height = 4, xPos = 6, yPos = 0
+          width = 6, height = 4, xPos = 6
           widget = {
             title = "Quiz time, 50th and 95th percentile (s)"
             xyChart = {
               dataSets = [for p in ["REDUCE_PERCENTILE_50", "REDUCE_PERCENTILE_95"] : {
-                plotType = "LINE"
+                plotType = "LINE", targetAxis = "Y1"
                 timeSeriesQuery = { timeSeriesFilter = {
                   filter      = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.quiz_seconds.name}\" resource.type=\"cloud_run_revision\""
                   aggregation = { alignmentPeriod = "900s", perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = p }
@@ -314,12 +316,12 @@ resource "google_monitoring_dashboard" "coach" {
           }
         },
         {
-          width = 6, height = 4, xPos = 0, yPos = 4
+          width = 6, height = 4, yPos = 4
           widget = {
             title = "Model output rejected"
             xyChart = {
               dataSets = [for k in ["questions_rejected", "no_valid_quiz"] : {
-                plotType = "STACKED_BAR"
+                plotType = "STACKED_BAR", targetAxis = "Y1"
                 timeSeriesQuery = { timeSeriesFilter = {
                   filter      = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.events[k].name}\" resource.type=\"cloud_run_revision\""
                   aggregation = { alignmentPeriod = "3600s", perSeriesAligner = "ALIGN_SUM", crossSeriesReducer = "REDUCE_SUM" }
@@ -334,7 +336,7 @@ resource "google_monitoring_dashboard" "coach" {
             title = "Instances running"
             xyChart = {
               dataSets = [{
-                plotType = "LINE"
+                plotType = "LINE", targetAxis = "Y1"
                 timeSeriesQuery = { timeSeriesFilter = {
                   filter      = "metric.type=\"run.googleapis.com/container/instance_count\" resource.type=\"cloud_run_revision\" resource.label.service_name=\"coach-api\""
                   aggregation = { alignmentPeriod = "300s", perSeriesAligner = "ALIGN_MAX", crossSeriesReducer = "REDUCE_SUM" }
@@ -344,7 +346,7 @@ resource "google_monitoring_dashboard" "coach" {
           }
         },
         {
-          width = 12, height = 3, xPos = 0, yPos = 8
+          width = 12, height = 3, yPos = 8
           widget = {
             title = "Error budget left (SLO: 99% over 28 days)"
             scorecard = {
