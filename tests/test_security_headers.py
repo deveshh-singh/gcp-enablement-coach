@@ -1,6 +1,6 @@
 """CORS, the content security policy and the other security headers."""
 
-import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -72,14 +72,41 @@ def test_no_inline_script_or_style_is_allowed():
     assert "unsafe-eval" not in CONTENT_SECURITY_POLICY
 
 
+class InlineCode(HTMLParser):
+    """Finds what the policy would block: inline scripts, style blocks, style
+    attributes and event handler attributes such as onclick. A real HTML parser
+    handles case and spacing, which a regular expression would miss."""
+
+    def __init__(self):
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        names = {name for name, _ in attrs}
+        if tag == "script" and "src" not in names:
+            self.found.append("inline <script>")
+        if tag == "style":
+            self.found.append("<style> block")
+        if "style" in names:
+            self.found.append(f"style attribute on <{tag}>")
+        self.found += [f"{name} on <{tag}>" for name in names if name.startswith("on")]
+
+
+def inline_code(html):
+    parser = InlineCode()
+    parser.feed(html)
+    return parser.found
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_pages_have_no_inline_script_or_style(page):
     """The policy would block these, so they'd break the page if they crept back in."""
-    html = (STATIC / page).read_text().lower()
-    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), "inline <script>"
-    assert "<style" not in html
-    assert " style=" not in html
-    assert not re.search(r"\son[a-z]+=", html), "inline event handler"
+    assert inline_code((STATIC / page).read_text()) == []
+
+
+def test_the_inline_code_check_catches_what_it_should():
+    html = '<SCRIPT>x()</SCRIPT><Style>a{}</Style><p STYLE="x" OnClick="y()"></p><script src="/app.js"></script>'
+    assert len(inline_code(html)) == 4
 
 
 def test_every_response_has_the_security_headers(client):
