@@ -28,6 +28,8 @@ Production readiness.
 - **Infrastructure as code:** Terraform for service accounts, IAM, both Cloud Run
   services, Firestore TTL policies, the image registry, Workload Identity Federation,
   monitoring and the billing budget.
+- **An alert for any production error:** an email at most once an hour, defined in
+  Terraform rather than set by hand in Error Reporting.
 - **Monitoring:** a 99% availability objective with fast and slow burn-rate alerts,
   uptime checks for the API and the page, metrics and alerts from structured logs, and
   a dashboard.
