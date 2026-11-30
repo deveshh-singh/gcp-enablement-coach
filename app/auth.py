@@ -4,10 +4,12 @@ After a Google sign-in, Firebase gives the browser an ID token: a short-lived pa
 signed by Google that names the user. The browser sends it with each request, and
 this module checks the signature, so a made-up token can't name someone else.
 """
+
 from __future__ import annotations
 
 import os
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 
 class NotSignedIn(Exception):

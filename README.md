@@ -1,99 +1,91 @@
 # Enablement Coach
 
-Turns a document, a web page or your own notes into a five-question quiz. Give it a
-job posting and it researches the key skills instead, so you can practise for the role.
-Gemini writes the questions on Google Cloud, code checks them, and code does the marking.
+[![Deploy](https://github.com/deveshh-singh/gcp-enablement-coach/actions/workflows/deploy.yml/badge.svg)](https://github.com/deveshh-singh/gcp-enablement-coach/actions/workflows/deploy.yml)
+[![CodeQL](https://github.com/deveshh-singh/gcp-enablement-coach/actions/workflows/codeql.yml/badge.svg)](https://github.com/deveshh-singh/gcp-enablement-coach/actions/workflows/codeql.yml)
 
-**Try it:** https://coach.devesh-singh.com
+Turns a document, a web page or your own notes into a five-question quiz. Give it a job
+posting and it researches the key skills instead, so you can practise for the role.
+Gemini writes the questions on Google Cloud. Code checks them, keeps the answers and
+does the marking.
 
-Anyone can take the sample quizzes without signing in. Using your own material needs a
-Google sign-in. The longer-term aim is to turn any team's documents into quizzes and
-practice conversations.
+**Try it:** https://coach.devesh-singh.com, no sign-in needed for the samples.
+**How it's built**, for a non-specialist reader: https://coach.devesh-singh.com/engineering.html
+
+| | |
+|---|---|
+| **Stack** | Python 3.12, FastAPI, Gemini on Vertex AI, Cloud Run, Firestore, Firebase Auth, Cloudflare |
+| **Quality** | 190+ tests: unit, Firestore emulator, Playwright browser and accessibility tests, with coverage of at least 90% enforced |
+| **Model quality** | Evaluation with a model judge: 50 of 50 answers supported by the source, prompt injection ignored ([results](evals/results/latest.md)) |
+| **Delivery** | CI on every pull request. Keyless deploys through staging, then production behind an approval, with no traffic until smoke tests pass |
+| **Operations** | Terraform for all infrastructure. 99% SLO with burn-rate alerts, uptime checks, JSON logs, a dashboard and a [runbook](RUNBOOK.md) |
 
 ## How it works
 
+```mermaid
+flowchart LR
+    B[Browser] -->|page| CF[Cloudflare<br/>static page + headers]
+    B -->|Google sign-in| FB[Firebase Auth]
+    B -->|HTTPS + ID token| API
+    subgraph GCP[Google Cloud, asia-south1]
+      API[Cloud Run: FastAPI<br/>checks token, validates output,<br/>marks answers]
+      API -->|read, research, write| G[Gemini on Vertex AI<br/>URL context + Google Search]
+      API -->|budgets, quizzes, limits| FS[(Firestore<br/>with TTL)]
+      API -.->|JSON logs, metrics| MON[Cloud Monitoring<br/>SLO + alerts]
+    end
 ```
-Page on Cloudflare (coach.devesh-singh.com)
-   │  guest: a stored sample quiz
-   │  signed in with Google through Firebase: upload a file, paste a link, paste text
-   ▼  the browser calls the API directly; CORS lets only this site in
-Cloud Run service "coach-api" (FastAPI, asia-south1), runs as a service account
-   ├─ guest routes: stored samples and marking, with no model calls
-   └─ every other /api/ route needs a valid ID token (no token → 401)
-        ├─► Gemini on Google Cloud: reads PDFs and links, spots job postings, researches
-        │     their key skills with Google Search, then writes the questions
-        │     (no key file: Cloud Run supplies short-lived credentials)
-        └─► Firestore: the daily counts of model calls
-```
 
-- **Sign-in is checked on the server, for every request that uses the model.** The
-  browser sends the ID token Firebase gave it, and the server checks Google's signature
-  before reading the request body. New API routes need sign-in unless they are added to
-  the guest list. If a token can't be checked, the request is refused.
-- **Guests can't spend anything.** Sample quizzes were written by Gemini once, checked,
-  and stored as files by `scripts/make_samples.py`. A guest sends nothing to the model.
+1. **Sign-in is checked on the server, before the body is read.** Every `/api/` route needs a
+   valid Firebase ID token, unless it's on a short guest list. If a token can't be checked,
+   the request is refused.
+2. **Every model call is paid for first.** A daily budget, a per-user share and a
+   per-visitor hourly limit are counted in Firestore transactions. If Firestore can't be
+   reached, quizzes are refused ([ADR 3](docs/adr/0003-fail-closed-budget.md)).
+3. **Gemini reads the material.** Links are fetched by Gemini's URL context tool, so the
+   server never connects to a visitor's address ([ADR 1](docs/adr/0001-gemini-fetches-links.md)).
+   Job postings are spotted, and their key skills are researched with Google Search.
+4. **Code checks the output.** Four different options, an answer that is one of them, no
+   repeats. If too few pass, it asks again, up to three times. Options are then shuffled:
+   the evaluation found Gemini put the answer first 22 times in 50 and never fourth
+   ([ADR 2](docs/adr/0002-code-marks-the-quiz.md)).
+5. **Answers stay on the server.** The quiz is stored in Firestore for an hour, so any
+   instance can mark it ([ADR 5](docs/adr/0005-shared-state-in-firestore.md)). Marking
+   compares text in code.
 
-- **The model's output is checked, not trusted.** Each question needs four different
-  options and an answer that is one of them. If too few pass, the app tries again, up
-  to three times. Options are then shuffled, because Gemini tends to list the correct
-  answer first.
-- **A job posting changes the quiz.** Gemini decides whether the material is a job
-  posting and names its key skills. It searches the web for each one and writes
-  practice questions from those notes, and the sources are listed after the quiz. If
-  the search fails, the visitor gets an ordinary quiz on the posting.
-- **Pages can read differently each time.** Pages built by scripts can return nothing,
-  part of the page or all of it. The app tries twice, keeps the longest result, and
-  then asks Google Search for the page.
-- **Busy spells are expected.** When Google has no capacity, the app waits and retries,
-  then moves from the India region to Google's global endpoint, where processing may
-  happen outside India. Other errors aren't retried.
-- **Answers stay on the server** until the quiz is submitted, and marking compares text
-  in code. The model plays no part in the score.
-- **This server never fetches a link.** Gemini's URL context tool reads the page on
-  Google's side, so a crafted link can't reach anything private to this service, such
-  as the metadata server that issues its credentials.
-- **Visitor material is treated as data.** It is placed between tags and the model is
-  told not to follow instructions inside it. The model has no tools when it writes
-  questions, and its output is shown as plain text, never as HTML.
-- **Uploads are checked and not stored.** Files are limited to 5 MB and held in memory.
-  PDFs must really be PDFs, and a Word file's unpacked size is checked before it is read.
-- **Cost is limited.** Each model call takes one from a daily budget of 200, and a web
-  search takes 10. Each user gets 30 calls a day, where a search counts as one. Both are
-  counted in a Firestore transaction, by a random Firebase ID rather than a name or email,
-  so that a restart can't reset them. If Firestore can't be reached, quizzes are refused.
-  One address can make six quizzes an hour.
+Guests take stored sample quizzes that were written once by `scripts/make_samples.py`,
+so they can't spend anything.
 
-## What isn't built yet
+## Security
 
-Chat and saved progress. The six-an-hour limit is held in memory, so it resets on a restart.
+The threat model, and where each protection lives, is in [SECURITY.md](SECURITY.md).
+In short: no stored keys anywhere, a content security policy with no inline scripts,
+prompt-injection defences that are tested by the evaluation, hashed lockfiles,
+commit-pinned actions, and least-privilege service accounts.
+
+## Repository
+
+| Path | What's there |
+|---|---|
+| `app/` | The API. `main.py` is the web layer, `coach.py` the quiz logic, `gemini.py` the only file that talks to the model |
+| `static/` | The page, served by Cloudflare and, on staging, by the API |
+| `tests/` | Unit tests by area, Firestore tests, and browser tests in `tests/e2e/` |
+| `evals/` | Measures question quality with real Gemini |
+| `infra/` | Terraform for everything on Google Cloud |
+| `.github/workflows/` | CI, deploy and CodeQL |
+| `docs/adr/` | Architecture decision records |
+| `RUNBOOK.md` | What to do for each alert |
 
 ## Run it locally
 
-Needs Python 3.12 or later and `gcloud auth application-default login`.
-
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest
-GOOGLE_CLOUD_PROJECT=your-project GOOGLE_CLOUD_LOCATION=asia-south1 \
-  .venv/bin/uvicorn app.main:app --reload
+make setup   # Python 3.12 venv with locked versions, and Playwright's browser
+make check   # lint, types, tests with coverage, browser tests, dependency audit
+make run     # http://127.0.0.1:8000
 ```
 
-The tests use a fake model and fake sign-in, so they need no cloud account. A local run
-keeps the daily counts in memory; Firestore is used only on Cloud Run. Sign-in works on
-`localhost` because Firebase allows it by default.
+The samples work offline. Making your own quiz needs
+`gcloud auth application-default login` and `GOOGLE_CLOUD_PROJECT`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the Firestore emulator and evaluation.
 
-## Layout
+## What isn't built yet
 
-| Path | What it does |
-|---|---|
-| `app/coach.py` | Validation, limits and marking. No cloud code, so it can be tested on its own |
-| `app/auth.py` | Checks the ID token on each signed-in request |
-| `app/budget.py` | The daily limits, in memory or in Firestore |
-| `app/sources.py` | Checks links and uploads, and extracts text from files |
-| `app/gemini.py` | The only file that calls Gemini |
-| `app/main.py` | The web layer: routes and error messages |
-| `app/samples/` | The stored sample quizzes guests can take |
-| `app/topics/` | Study notes the Google Cloud sample was written from |
-| `scripts/make_samples.py` | Rewrites the samples with real Gemini, run by hand |
-| `static/index.html` | The page |
+Chat grounded in the material, and saved progress.

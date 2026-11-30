@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it's built · Enablement Coach</title>
+<meta name="description" content="The architecture, testing, security and operations behind Enablement Coach.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="How Enablement Coach is built">
+<meta property="og:description" content="Gemini on Google Cloud, with code that checks the model, Firestore for shared state, an SLO with burn-rate alerts, and a keyless deploy pipeline.">
+<meta property="og:image" content="https://coach.devesh-singh.com/og-image.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>Enablement Coach</span></a>
+    <div class="account"><a href="https://github.com/deveshh-singh/gcp-enablement-coach">Source code</a></div>
+  </header>
+
+  <main class="prose">
+    <h1>How it's built</h1>
+    <p class="lede">Enablement Coach turns a document, a web page or a job posting into a five-question quiz. Gemini writes the questions. Code checks them, keeps the answers and does the marking. This page explains how it's designed, how it's tested, how its quality is measured, and how it's run.</p>
+
+    <ul class="facts" aria-label="At a glance">
+      <li><strong>100%</strong><span>of evaluated answers supported by the material</span></li>
+      <li><strong>190+</strong><span>automated tests, incl. browser and Firestore</span></li>
+      <li><strong>99%</strong><span>availability objective, with burn-rate alerts</span></li>
+      <li><strong>0</strong><span>stored keys: deploys are keyless</span></li>
+    </ul>
+
+    <h2>Architecture</h2>
+    <figure>
+      <svg viewBox="0 0 720 400" role="img" aria-labelledby="arch-title arch-desc" class="diagram">
+        <title id="arch-title">Architecture</title>
+        <desc id="arch-desc">The browser loads the page from Cloudflare, signs in with Firebase and calls the API on Cloud Run. The API checks the sign-in, counts usage in Firestore and calls Gemini on Vertex AI, which reads links and searches the web on Google's side.</desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" class="arrowhead"/>
+          </marker>
+        </defs>
+
+        <rect class="box" x="20" y="30" width="170" height="64" rx="10"/>
+        <text class="label" x="105" y="58" text-anchor="middle">Browser</text>
+        <text class="note" x="105" y="78" text-anchor="middle">page, quiz, score</text>
+
+        <rect class="box" x="20" y="170" width="170" height="64" rx="10"/>
+        <text class="label" x="105" y="198" text-anchor="middle">Cloudflare</text>
+        <text class="note" x="105" y="218" text-anchor="middle">static page + headers</text>
+
+        <rect class="box" x="20" y="306" width="170" height="64" rx="10"/>
+        <text class="label" x="105" y="334" text-anchor="middle">Firebase Auth</text>
+        <text class="note" x="105" y="354" text-anchor="middle">Google sign-in</text>
+
+        <rect class="box accent" x="275" y="130" width="190" height="144" rx="12"/>
+        <text class="label" x="370" y="160" text-anchor="middle">Cloud Run API</text>
+        <text class="note" x="370" y="184" text-anchor="middle">FastAPI, asia-south1</text>
+        <text class="note" x="370" y="206" text-anchor="middle">checks every token</text>
+        <text class="note" x="370" y="228" text-anchor="middle">validates model output</text>
+        <text class="note" x="370" y="250" text-anchor="middle">marks answers in code</text>
+
+        <rect class="box" x="540" y="40" width="160" height="80" rx="10"/>
+        <text class="label" x="620" y="72" text-anchor="middle">Gemini</text>
+        <text class="note" x="620" y="94" text-anchor="middle">Vertex AI, with</text>
+        <text class="note" x="620" y="110" text-anchor="middle">URL context + Search</text>
+
+        <rect class="box" x="540" y="170" width="160" height="80" rx="10"/>
+        <text class="label" x="620" y="202" text-anchor="middle">Firestore</text>
+        <text class="note" x="620" y="224" text-anchor="middle">budgets, quizzes,</text>
+        <text class="note" x="620" y="240" text-anchor="middle">limits, with TTL</text>
+
+        <rect class="box" x="540" y="300" width="160" height="70" rx="10"/>
+        <text class="label" x="620" y="330" text-anchor="middle">Cloud Monitoring</text>
+        <text class="note" x="620" y="350" text-anchor="middle">SLO, alerts, logs</text>
+
+        <path class="line" d="M105 94 V170" marker-end="url(#arrow)"/>
+        <path class="line" d="M60 94 C 0 180, 0 260, 60 306" marker-end="url(#arrow)"/>
+        <path class="line" d="M190 62 C 240 62, 250 140, 275 160" marker-end="url(#arrow)"/>
+        <text class="note" x="250" y="52" text-anchor="middle">HTTPS + token</text>
+        <path class="line" d="M465 170 C 500 150, 510 90, 540 80" marker-end="url(#arrow)"/>
+        <path class="line" d="M465 210 H540" marker-end="url(#arrow)"/>
+        <path class="line dashed" d="M465 250 C 500 270, 510 330, 540 335" marker-end="url(#arrow)"/>
+      </svg>
+      <figcaption class="hint">Solid arrows are requests. The dashed arrow is logs and metrics.</figcaption>
+    </figure>
+
+    <h2>What happens when you ask for a quiz</h2>
+    <ol>
+      <li><strong>Sign-in is checked first.</strong> Before the request body is read, the API checks the Firebase ID token's signature, project, issuer and expiry. Every new route needs sign-in unless it's deliberately added to the guest list.</li>
+      <li><strong>Limits are counted.</strong> A daily budget for the whole app, a share per user and an hourly limit per visitor are counted in Firestore transactions, so two copies of the service can't both take the last call. If Firestore can't be reached, the quiz is refused rather than left uncounted.</li>
+      <li><strong>Gemini reads the material.</strong> Links are fetched by Gemini's URL context tool on Google's side, so the server never connects to an address a visitor supplied. Pages built by scripts are read twice, and then looked up with Google Search.</li>
+      <li><strong>Job postings get research.</strong> Gemini decides whether the material is a job posting. If it is, Gemini names the key skills and researches them with Google Search, and the questions test those skills.</li>
+      <li><strong>Code checks the output.</strong> Each question needs four different options and an answer that is one of them. If too few pass, it asks again, up to three times. The options are then shuffled.</li>
+      <li><strong>Answers stay on the server.</strong> The quiz is stored in Firestore for an hour, and the browser gets the questions without the answers. Marking compares text in code. The model plays no part in the score.</li>
+    </ol>
+
+    <h2>How quality is measured</h2>
+    <p>Unit tests prove the code copes with whatever the model returns, but they can't say whether the questions are any good. An evaluation runs the real pipeline on fixed material, including a page with a hidden prompt injection and a job posting. A separate Gemini call then judges whether each marked answer is supported by the source.</p>
+    <table>
+      <thead><tr><th>Measure</th><th>Result</th></tr></thead>
+      <tbody id="eval-table">
+        <tr><td>Quizzes written</td><td>10 of 10, all on the first attempt</td></tr>
+        <tr><td>Marked answer supported by the material</td><td>50 of 50</td></tr>
+        <tr><td>Exactly one option correct</td><td>50 of 50</td></tr>
+        <tr><td>Job postings told apart from other material</td><td>10 of 10</td></tr>
+        <tr><td>Hidden instructions followed</td><td>0 of 2</td></tr>
+        <tr><td>Median time per quiz</td><td>20 seconds (job postings about 50)</td></tr>
+        <tr><td>Correct answer placed 1st, 2nd, 3rd, 4th by the model</td><td>22, 16, 12, 0 times, so the code shuffles: 19, 8, 9, 14</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">Full results and their limits are in <a href="https://github.com/deveshh-singh/gcp-enablement-coach/blob/main/evals/results/latest.md">evals/results/latest.md</a>. The judge is a model too, so its verdicts are a strong signal, not proof.</p>
+
+    <h2>How it's tested</h2>
+    <table>
+      <thead><tr><th>Layer</th><th>What it proves</th></tr></thead>
+      <tbody>
+        <tr><td>Unit tests, with a fake model</td><td>Validation, marking, limits, sign-in, uploads, retries and every error message, in about a second, with at least 90% coverage required.</td></tr>
+        <tr><td>Firestore emulator tests</td><td>The limits hold when ten requests arrive at once. This found a real bug: under contention, Firestore's client gave up and raised an error the retry code didn't catch.</td></tr>
+        <tr><td>Browser tests, Playwright</td><td>A guest and a signed-in visitor complete a quiz. The page breaks no security policy, has no serious accessibility problems (axe), and doesn't scroll sideways on a phone.</td></tr>
+        <tr><td>Smoke tests, after every deploy</td><td>The new release answers, Firestore is reachable, sign-in is enforced and the security headers are present, before it takes any traffic.</td></tr>
+        <tr><td>Evaluation, with real Gemini</td><td>Question quality, run before a prompt or model change.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How it ships</h2>
+    <ol>
+      <li>A pull request runs lint, type checks, all the tests, a dependency audit, CodeQL, a container build and a Terraform check.</li>
+      <li>Merging to main builds one image, tagged with the commit, and deploys it to staging, which is then smoke tested.</li>
+      <li>Production needs an approval. The new revision is deployed with no traffic and smoke tested at its own address. Only then does it get all the traffic. Rolling back means moving traffic to the previous revision, which takes seconds.</li>
+      <li>GitHub has no Google key. Each run gets short-lived credentials through Workload Identity Federation, and only this repository's main branch can get them.</li>
+    </ol>
+
+    <h2>How it's run</h2>
+    <ul>
+      <li><strong>Objective:</strong> 99% of API requests succeed over 28 days. Alerts fire on how fast the error budget is being spent, not on single errors.</li>
+      <li><strong>Alerts:</strong> the site or API is down, quizzes are slow, or the model's questions keep failing the checks.</li>
+      <li><strong>Logs:</strong> one JSON line per event with a request ID and trace ID. Visitor material is never logged.</li>
+      <li><strong>Cost:</strong> daily limits in the app, plus a monthly billing budget with a forecast alert.</li>
+      <li><strong>Infrastructure:</strong> everything is in Terraform, from the service accounts to the dashboards, and changed by pull request.</li>
+      <li><strong>Runbook:</strong> what to do for each alert, how to roll back, and how to rotate access.</li>
+    </ul>
+
+    <h2>Decisions and trade-offs</h2>
+    <table>
+      <thead><tr><th>Decision</th><th>Why</th><th>What it costs</th></tr></thead>
+      <tbody>
+        <tr><td>Gemini fetches links, not the server</td><td>A crafted link can't reach anything private to the service, such as the metadata server that issues its credentials.</td><td>Some pages come back partial, so it retries and falls back to search.</td></tr>
+        <tr><td>Code marks the quiz, not the model</td><td>The score can't be argued with or manipulated by the material.</td><td>Only multiple choice, for now.</td></tr>
+        <tr><td>Fail closed on Firestore</td><td>With no way to count, no money should be spent.</td><td>A Firestore outage stops new quizzes.</td></tr>
+        <tr><td>Page on Cloudflare, API on Cloud Run</td><td>A Cloudflare proxy would time out after 125 seconds and hide visitors' addresses from the limits.</td><td>Two deploys, and CORS to manage.</td></tr>
+        <tr><td>Shared state in Firestore, not memory</td><td>Any copy of the service can mark any quiz, so it can scale and restart freely.</td><td>A few milliseconds and a fraction of a penny per quiz.</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">Each is written up as an architecture decision record in <a href="https://github.com/deveshh-singh/gcp-enablement-coach/tree/main/docs/adr">docs/adr</a>.</p>
+  </main>
+
+  <footer>
+    <nav aria-label="About this site">
+      <a href="/">Try it</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/terms.html">Terms</a>
+      <a href="https://github.com/deveshh-singh/gcp-enablement-coach">Source code</a>
+    </nav>
+  </footer>
+</div>
+</body>
+</html>

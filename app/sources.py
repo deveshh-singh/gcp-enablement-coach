@@ -2,6 +2,7 @@
 
 Files are read from memory and never written to disk.
 """
+
 from __future__ import annotations
 
 import html
@@ -71,7 +72,7 @@ def check_link(link: str) -> str:
         parts = urlsplit(link)
         host = parts.hostname or ""
     except ValueError:
-        raise BadLink()
+        raise BadLink() from None
 
     if parts.scheme not in ("http", "https") or parts.username or parts.password:
         raise BadLink()
@@ -106,7 +107,7 @@ def text_from_file(name: str, data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise UnsupportedFile()
+        raise UnsupportedFile() from None
 
 
 def _text_from_docx(data: bytes) -> str:
@@ -123,7 +124,7 @@ def _text_from_docx(data: bytes) -> str:
             with archive.open(info) as stream:
                 xml = stream.read(MAX_DOCX_XML_BYTES + 1)
     except (zipfile.BadZipFile, KeyError, RuntimeError, OSError):
-        raise UnsupportedFile()
+        raise UnsupportedFile() from None
     if len(xml) > MAX_DOCX_XML_BYTES:
         raise UnsupportedFile()
 

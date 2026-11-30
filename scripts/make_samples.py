@@ -8,6 +8,7 @@ Run this by hand now and then, read the result, and commit it:
 The app itself never writes these. Guests only read the files, which is why the
 guest pages make no model calls.
 """
+
 from __future__ import annotations
 
 import json

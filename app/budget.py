@@ -7,17 +7,20 @@ survive restarts, which is why production keeps the counts in Firestore.
 A web search takes 10 units from the app's budget but counts as one call for the
 user. The budget follows the cost; the user's limit follows how much they asked for.
 """
+
 from __future__ import annotations
 
 import datetime as dt
 import random
 import threading
 import time
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 DAILY_MODEL_CALLS = 200
 DAILY_USER_CALLS = 30
 SECONDS_PER_DAY = 86_400
+USAGE_KEPT_DAYS = 90
 
 # Requests arriving together can make Firestore abort each other's transactions.
 TRANSACTION_ATTEMPTS = 10
@@ -43,22 +46,39 @@ def decide(day_used: int, user_used: int, units: int, daily_calls: int, user_cal
     return OK
 
 
-def retry_when_contended(attempt: Callable[[], str], sleep: Callable[[float], None] = time.sleep) -> str:
-    """Run a transaction again if Firestore aborts it.
+def is_contention(error: Exception) -> bool:
+    """True if Firestore gave up because other requests held the same documents.
 
-    The library retries a failed save, but not a read that was aborted. If it never
-    clears, the error propagates and the quiz is refused, as with any Firestore fault.
+    That shows up two ways. A read can be aborted outright. Or the library retries
+    the commit itself and, after its own five attempts, raises a ValueError. The
+    second was found by the concurrency tests against the emulator.
     """
     from google.api_core.exceptions import Aborted
 
-    for tries_left in range(TRANSACTION_ATTEMPTS - 1, -1, -1):
+    if isinstance(error, Aborted):
+        return True
+    return isinstance(error, ValueError) and str(error).startswith("Failed to commit transaction")
+
+
+def backoff(attempt: int) -> float:
+    """Random wait that grows with each try ("full jitter"), so that requests which
+    collided spread out instead of colliding again, capped at one second."""
+    return random.uniform(0, min(1.0, 0.05 * 2**attempt))  # noqa: S311 - jitter, not security
+
+
+def retry_when_contended(attempt: Callable[[], str], sleep: Callable[[float], None] = time.sleep) -> str:
+    """Run a transaction again while Firestore reports contention.
+
+    If it never clears, the error propagates and the quiz is refused, as with any
+    other Firestore fault. Any other error is raised at once.
+    """
+    for number in range(TRANSACTION_ATTEMPTS):
         try:
             return attempt()
-        except Aborted:
-            if not tries_left:
+        except Exception as error:
+            if not is_contention(error) or number == TRANSACTION_ATTEMPTS - 1:
                 raise
-            # A random wait, so that two aborted requests don't collide again.
-            sleep(random.uniform(0.02, 0.2))
+            sleep(backoff(number))
     raise AssertionError("unreachable")
 
 
@@ -110,16 +130,16 @@ class FirestoreBudget:
         self._daily_calls = daily_calls
         self._user_calls = user_calls
         self._collection = collection
-        self._client = None
 
     def spend(self, user: str, units: int = 1) -> str:
         from google.cloud import firestore
 
-        if self._client is None:
-            self._client = firestore.Client()
+        # Imported here because app.store uses this file's retry helper.
+        from app.store import collection_name, firestore_client
 
-        date = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        day = self._client.collection(self._collection).document(date)
+        client = firestore_client()
+        date = dt.datetime.now(dt.UTC).date().isoformat()
+        day = client.collection(collection_name(self._collection)).document(date)
         person = day.collection("users").document(user)
         daily_calls, user_calls = self._daily_calls, self._user_calls
 
@@ -130,8 +150,10 @@ class FirestoreBudget:
             user_used = (person.get(transaction=transaction).to_dict() or {}).get("model_calls", 0)
             result = decide(day_used, user_used, units, daily_calls, user_calls)
             if result == OK:
-                transaction.set(day, {"model_calls": day_used + units})
-                transaction.set(person, {"model_calls": user_used + 1})
+                # Firestore's TTL policy deletes these after USAGE_KEPT_DAYS.
+                expires = dt.datetime.now(dt.UTC) + dt.timedelta(days=USAGE_KEPT_DAYS)
+                transaction.set(day, {"model_calls": day_used + units, "expires_at": expires})
+                transaction.set(person, {"model_calls": user_used + 1, "expires_at": expires})
             return result
 
-        return retry_when_contended(lambda: take(self._client.transaction()))
+        return retry_when_contended(lambda: take(client.transaction()))

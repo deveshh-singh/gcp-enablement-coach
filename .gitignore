@@ -7,3 +7,8 @@ __pycache__/
 CLAUDE.local.md
 .DS_Store
 .wrangler/
+coverage.xml
+.coverage
+test-results/
+.mypy_cache/
+.ruff_cache/

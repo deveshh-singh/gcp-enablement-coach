@@ -1,8 +1,13 @@
 """Web layer: turns HTTP requests into calls on the Coach, and errors into replies."""
+
 from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
@@ -13,12 +18,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from app import sources
+from app import logs, sources, store
 from app.auth import FirebaseTokens, NotSignedIn, Tokens, bearer_token
 from app.budget import Budget, FirestoreBudget, MemoryBudget
 from app.coach import (
     Coach,
     DailyLimitReached,
+    Limits,
     NoValidQuiz,
     QuizNotFound,
     SampleNotFound,
@@ -26,36 +32,45 @@ from app.coach import (
     VisitorLimitReached,
     WrongAnswerCount,
 )
+from app.config import settings
 from app.gemini import Gemini
 
-logging.basicConfig(level=logging.INFO)
-logging.getLogger("httpx").setLevel(logging.WARNING)
+logs.setup()
 logger = logging.getLogger("coach")
 
 STATIC = Path(__file__).parent.parent / "static"
 
 # Cloud Run reserves some paths ending in "z", so the health check is not /healthz.
+# /api/health says the process is up. /api/ready also proves Firestore answers,
+# because without Firestore every quiz is refused.
 HEALTH_PATH = "/api/health"
+READY_PATH = "/api/ready"
+READY_CACHE_SECONDS = 30
 
 # The public page is on Cloudflare and calls this service directly, so a slow quiz
 # doesn't hit Cloudflare's time limit and visitors keep their own addresses.
-PUBLIC_SITE = "https://coach.devesh-singh.com"
-CLOUD_RUN_URL = "https://coach-api-391985624624.asia-south1.run.app"
+PUBLIC_SITE = settings.public_site
+CLOUD_RUN_URL = settings.api_url
 
 # Guests can reach only these. They take nothing from the visitor for the model and
 # make no model calls, so everything else under /api/ needs a sign-in by default.
-GUEST_PATHS = {HEALTH_PATH, "/api/grade"}
+GUEST_PATHS = {HEALTH_PATH, READY_PATH, "/api/grade"}
 GUEST_PREFIX = "/api/samples/"
 
+# No inline scripts or styles are allowed, so injected markup can't run code.
 # Sign-in needs Firebase's code, Google's sign-in helper and Firebase's sign-in
-# frame. The same list is in static/_headers for the copy of the page on Cloudflare.
+# frame. The same policy is in static/_headers for the copy of the page on Cloudflare,
+# which adds the API's address; a test checks that the two agree.
 CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; "
+    "default-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "script-src 'self' https://www.gstatic.com https://apis.google.com; "
     "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; "
-    "frame-src https://enablement-coach-ds26.firebaseapp.com; "
-    "base-uri 'none'; form-action 'none'"
+    f"frame-src {settings.firebase_frame}; "
+    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
+
+# Browsers remember to use HTTPS for this address for a year.
+STRICT_TRANSPORT = "max-age=31536000; includeSubDomains"
 
 
 class Reader(Protocol):
@@ -99,45 +114,115 @@ def friendly_errors():
     except HTTPException:
         raise
     except sources.TooLittleMaterial:
-        raise HTTPException(422, "There isn't enough text to write questions from. Please use at least a few sentences.")
+        raise HTTPException(422, "There isn't enough text to write questions from. Please use at least a few sentences.") from None
     except sources.FileTooLarge:
-        raise HTTPException(413, "That file is too large. The limit is 5 MB.")
+        raise HTTPException(413, "That file is too large. The limit is 5 MB.") from None
     except sources.UnsupportedFile:
-        raise HTTPException(415, "Please use a PDF, Word (.docx), .txt or .md file.")
+        raise HTTPException(415, "Please use a PDF, Word (.docx), .txt or .md file.") from None
     except sources.BadLink:
-        raise HTTPException(422, "That doesn't look like a public web address.")
+        raise HTTPException(422, "That doesn't look like a public web address.") from None
     except sources.ModelBusy:
-        raise HTTPException(503, "Google's AI service is busy right now. Please try again in a minute.")
+        raise HTTPException(503, "Google's AI service is busy right now. Please try again in a minute.") from None
     except sources.Unreadable:
-        raise HTTPException(422, "Couldn't read that. Some sites block automated reading, so try copying the text and pasting it instead.")
+        raise HTTPException(
+            422, "Couldn't read that. Some sites block automated reading, so try copying the text and pasting it instead."
+        ) from None
     except UserLimitReached:
-        raise HTTPException(429, "You've used today's allowance. Please try again tomorrow.")
+        raise HTTPException(429, "You've used today's allowance. Please try again tomorrow.") from None
     except VisitorLimitReached:
-        raise HTTPException(429, "You've made several quizzes in the last hour. Please try again a little later.")
+        raise HTTPException(429, "You've made several quizzes in the last hour. Please try again a little later.") from None
     except DailyLimitReached:
-        raise HTTPException(429, "Today's limit has been reached. Please try again tomorrow.")
+        raise HTTPException(429, "Today's limit has been reached. Please try again tomorrow.") from None
     except NoValidQuiz:
-        raise HTTPException(502, "The questions didn't pass the checks. Please try again.")
+        raise HTTPException(502, "The questions didn't pass the checks. Please try again.") from None
     except Exception:
         # Logged without the visitor's material, which must not reach the logs.
         logger.exception("quiz failed")
-        raise HTTPException(502, "Couldn't write a quiz just now. Please try again.")
+        raise HTTPException(502, "Couldn't write a quiz just now. Please try again.") from None
+
+
+def on_cloud_run() -> bool:
+    # Local runs have no Firestore unless asked for. Cloud Run sets K_SERVICE itself.
+    return bool(os.environ.get("K_SERVICE")) or os.environ.get("USE_FIRESTORE") == "1"
 
 
 def default_budget() -> Budget:
-    # Local runs have no Firestore unless asked for. Cloud Run sets K_SERVICE itself.
-    return FirestoreBudget() if os.environ.get("K_SERVICE") else MemoryBudget()
+    return FirestoreBudget() if on_cloud_run() else MemoryBudget()
+
+
+def default_coach(gemini: Gemini) -> Coach:
+    limits = Limits()
+    if not on_cloud_run():
+        return Coach(gemini.write_questions, MemoryBudget(), limits, preparer=gemini)
+    return Coach(
+        gemini.write_questions,
+        FirestoreBudget(daily_calls=settings.daily_model_calls),
+        limits,
+        preparer=gemini,
+        quizzes=store.FirestoreQuizStore(limits.quiz_lifetime_seconds),
+        visitors=store.FirestoreVisitorCounter(),
+    )
+
+
+class Readiness:
+    """Remembers the last Firestore check for a short while, so a burst of health
+    checks costs one read, not one each."""
+
+    def __init__(self, check: Callable[[], None], clock: Callable[[], float] = time.monotonic):
+        self._check = check
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._checked_at = float("-inf")
+        self._ok = False
+
+    def ready(self) -> bool:
+        with self._lock:
+            if self._clock() - self._checked_at < READY_CACHE_SECONDS:
+                return self._ok
+        try:
+            self._check()
+            ok = True
+        except Exception:
+            logger.exception("readiness check failed", extra={"event": "not_ready"})
+            ok = False
+        with self._lock:
+            self._ok, self._checked_at = ok, self._clock()
+        return ok
+
+
+@contextmanager
+def timed(kind: str) -> Iterator[None]:
+    """Log one line per quiz request, with its outcome and time, for the dashboards."""
+    started = time.monotonic()
+    status = 200
+    try:
+        yield
+    except HTTPException as error:
+        status = error.status_code
+        raise
+    finally:
+        logger.info(
+            "quiz request finished",
+            extra={
+                "event": "quiz_request",
+                "kind": kind,
+                "status": status,
+                "seconds": round(time.monotonic() - started, 2),
+            },
+        )
 
 
 def create_app(
     coach: Coach | None = None,
     reader: Reader | None = None,
     tokens: Tokens | None = None,
+    readiness: Readiness | None = None,
 ) -> FastAPI:
     gemini = Gemini()
-    coach = coach or Coach(gemini.write_questions, default_budget(), preparer=gemini)
+    coach = coach or default_coach(gemini)
     reader = reader or gemini
     tokens = tokens or FirebaseTokens()
+    readiness = readiness or Readiness(store.ping if on_cloud_run() else lambda: None)
     app = FastAPI(title="Enablement Coach", docs_url=None, redoc_url=None, openapi_url=None)
 
     # Runs before the request body is read, so a stranger's upload is never processed.
@@ -170,6 +255,25 @@ def create_app(
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        response.headers["Strict-Transport-Security"] = STRICT_TRANSPORT
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        return response
+
+    # Added last, so it runs first: every later line of a request carries its ID.
+    @app.middleware("http")
+    async def request_ids(request, call_next):
+        incoming = request.headers.get("x-request-id", "")
+        rid = incoming if incoming.isalnum() and len(incoming) <= 64 else uuid.uuid4().hex
+        rid_token = logs.request_id.set(rid)
+        trace_token = logs.trace.set(
+            logs.trace_of(request.headers.get("x-cloud-trace-context", ""), os.environ.get("GOOGLE_CLOUD_PROJECT"))
+        )
+        try:
+            response: Response = await call_next(request)
+        finally:
+            logs.request_id.reset(rid_token)
+            logs.trace.reset(trace_token)
+        response.headers["X-Request-ID"] = rid
         return response
 
     # Browsers let only this site call the API from another address.
@@ -178,6 +282,7 @@ def create_app(
         allow_origins=[PUBLIC_SITE],
         allow_methods=["GET", "POST"],
         allow_headers=["authorization", "content-type"],
+        expose_headers=["x-request-id"],
     )
 
     @app.get("/", include_in_schema=False)
@@ -188,29 +293,44 @@ def create_app(
     def favicon() -> FileResponse:
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
+    @app.get("/{page}.{suffix}", include_in_schema=False)
+    def static_file(page: str, suffix: str) -> FileResponse:
+        # The same files Cloudflare serves, so staging is a whole site on its own.
+        allowed = {"css": "text/css", "js": "text/javascript", "html": "text/html", "png": "image/png"}
+        path = STATIC / f"{page}.{suffix}"
+        if suffix not in allowed or not page.replace("-", "").isalnum() or not path.is_file():
+            raise HTTPException(404, "Not found.")
+        return FileResponse(path, media_type=allowed[suffix])
+
     @app.get(HEALTH_PATH)
     def health() -> dict:
-        return {"status": "ok"}
+        return {"status": "ok", "version": settings.version, "environment": settings.environment}
+
+    @app.get(READY_PATH)
+    def ready() -> JSONResponse:
+        if readiness.ready():
+            return JSONResponse({"status": "ready", "version": settings.version})
+        return JSONResponse({"status": "not ready"}, status_code=503)
 
     @app.get(GUEST_PREFIX + "{sample_id}")
     def sample(sample_id: str) -> dict:
         try:
             return coach.sample(sample_id)
         except SampleNotFound:
-            raise HTTPException(404, "That sample isn't available.")
+            raise HTTPException(404, "That sample isn't available.") from None
 
     # Plain `def`, not `async def`: FastAPI runs these on worker threads, so a
     # slow model call doesn't hold up other requests.
     @app.post("/api/quiz/text")
     def quiz_from_text(body: TextRequest, request: Request) -> dict:
-        with friendly_errors():
+        with timed("text"), friendly_errors():
             material = sources.clean_material(body.text)
             coach.check_visitor(visitor_of(request))
             return coach.quiz_from_material(material, request.state.user)
 
     @app.post("/api/quiz/link")
     def quiz_from_link(body: LinkRequest, request: Request) -> dict:
-        with friendly_errors():
+        with timed("link"), friendly_errors():
             link = sources.check_link(body.link)
             coach.check_visitor(visitor_of(request))
             text = coach.read_link(reader, link, request.state.user)
@@ -218,7 +338,7 @@ def create_app(
 
     @app.post("/api/quiz/file")
     def quiz_from_file(request: Request, file: UploadFile = File()) -> dict:
-        with friendly_errors():
+        with timed("file"), friendly_errors():
             name = file.filename or ""
             data = file.file.read(sources.MAX_FILE_BYTES + 1)
             kind = sources.kind_of_file(name, data)
@@ -239,9 +359,9 @@ def create_app(
         try:
             return coach.grade(body.quiz_id, body.answers)
         except QuizNotFound:
-            raise HTTPException(404, "This quiz has expired. Please start a new one.")
+            raise HTTPException(404, "This quiz has expired. Please start a new one.") from None
         except WrongAnswerCount:
-            raise HTTPException(422, "Please send one answer for each question.")
+            raise HTTPException(422, "Please send one answer for each question.") from None
 
     return app
 
