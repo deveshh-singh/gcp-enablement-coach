@@ -1,11 +1,12 @@
 """The only file that talks to Gemini."""
+
 from __future__ import annotations
 
 import json
 import logging
 import os
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from google import genai
 from google.genai import errors, types
@@ -148,7 +149,7 @@ class Gemini:
             )
         return self._clients[location]
 
-    def _generate(self, contents, config: types.GenerateContentConfig | None = None):
+    def _generate(self, contents, config: types.GenerateContentConfig | None = None, model: str = MODEL):
         """Call Gemini, riding out short spells when Google has no capacity.
 
         Try the home region twice, then the global endpoint, which draws on more
@@ -160,22 +161,21 @@ class Gemini:
             if attempt:
                 self._sleep(RETRY_WAIT_SECONDS)
             try:
-                return self._client_for(location).models.generate_content(
-                    model=MODEL, contents=contents, config=config
-                )
+                return self._client_for(location).models.generate_content(model=model, contents=contents, config=config)
             except errors.APIError as error:
                 if error.code not in BUSY_CODES:
                     raise
                 logger.warning("Gemini busy in %s (attempt %s)", location, attempt + 1)
         raise ModelBusy()
 
-    def _structured(self, prompt: str, schema: type[BaseModel]) -> dict:
+    def _structured(self, prompt: str, schema: type[BaseModel], model: str = MODEL) -> dict:
         response = self._generate(
             prompt,
             types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=schema,
             ),
+            model,
         )
         return json.loads(response.text)
 
@@ -232,9 +232,7 @@ class Gemini:
         return self._readable(response.text, fetched)
 
     def read_pdf(self, data: bytes) -> str:
-        response = self._generate(
-            [types.Part.from_bytes(data=data, mime_type="application/pdf"), READ_PDF_PROMPT]
-        )
+        response = self._generate([types.Part.from_bytes(data=data, mime_type="application/pdf"), READ_PDF_PROMPT])
         return self._readable(response.text, True)
 
     @staticmethod

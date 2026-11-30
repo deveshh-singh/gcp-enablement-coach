@@ -1,0 +1,52 @@
+# Changelog
+
+Notable changes, newest first. Versions follow [semantic versioning](https://semver.org).
+Each release runs as the image tagged with its commit, shown by `/api/health`.
+
+## 1.0.0 (unreleased)
+
+Production readiness.
+
+### Fixed
+- Quizzes in progress were held in one instance's memory, so a quiz could be lost when
+  Cloud Run stopped an idle instance, and the service couldn't safely run more than one
+  instance. They're now stored in Firestore with a one-hour expiry (ADR 5).
+- With ten requests at once, Firestore's client gave up after five commit attempts and
+  raised an error the retry didn't catch, so requests failed. Found by the new emulator
+  tests. Contention is now retried with growing random waits.
+- The per-visitor hourly limit reset on every restart. It's now counted in Firestore,
+  under a hash that changes every hour, never the raw address.
+
+### Added
+- **Pipeline:** CI on every pull request (lint, types, tests, coverage of at least 90%,
+  browser tests, dependency audit, CodeQL, container build, Terraform check). Keyless
+  deploys from main through staging, then production behind an approval, with no
+  traffic until the new revision passes its smoke test.
+- **Infrastructure as code:** Terraform for service accounts, IAM, both Cloud Run
+  services, Firestore TTL policies, the image registry, Workload Identity Federation,
+  monitoring and the billing budget.
+- **Monitoring:** a 99% availability objective with fast and slow burn-rate alerts,
+  uptime checks for the API and the page, metrics and alerts from structured logs, and
+  a dashboard.
+- **Staging:** a second Cloud Run service with its own Firestore prefix and a smaller budget.
+- **Evaluation:** `evals/` measures question quality with real Gemini and a model judge.
+- **Operations:** JSON logs with request and trace IDs, Error Reporting, a `/api/ready`
+  check that proves Firestore answers, the release shown in `/api/health`.
+- **Security:** no inline scripts or styles allowed by the content security policy;
+  HSTS and Permissions-Policy headers; lockfiles with hashes; actions pinned to commits;
+  Dependabot.
+- **Pages:** privacy, terms and "How it's built". A link preview image. The loading screen
+  shows elapsed time and the steps involved.
+- **Docs:** runbook, security policy, architecture decision records, contributing guide.
+
+### Changed
+- Settings are read from the environment (`app/config.py`) instead of being written into code.
+- The page's script, styles and settings moved into `app.js`, `app.css` and `config.js`.
+- Tests are split by area, and Python is 3.12 everywhere, matching production.
+- Usage records now expire after 90 days.
+
+## 0.x
+
+Earlier work, before versioning. See `PROGRESS.md` and the git history: the first quiz,
+visitors' own material, job postings, retries when Gemini is busy, the custom domain and
+Google sign-in.

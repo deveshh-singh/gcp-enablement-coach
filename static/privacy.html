@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Enablement Coach</title>
+<meta name="description" content="What Enablement Coach stores, for how long, and who processes it.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>Enablement Coach</span></a>
+  </header>
+
+  <main class="prose">
+    <h1>Privacy</h1>
+    <p class="lede">Enablement Coach is a personal project run by Devesh Singh. It keeps as little as it can, for as short a time as it can. This page lists everything it keeps.</p>
+
+    <h2>If you don't sign in</h2>
+    <p>You can take the sample quizzes. They were written in advance, so nothing you do is sent to an AI model.</p>
+    <ul>
+      <li><strong>Request logs.</strong> Google Cloud records each request to the API, including your IP address, browser and the address requested, for up to 30 days. These are used only to fix problems.</li>
+      <li><strong>Your answers</strong> are sent to be marked and are not kept.</li>
+    </ul>
+
+    <h2>If you sign in with Google</h2>
+    <table>
+      <thead><tr><th>What</th><th>Where</th><th>How long</th></tr></thead>
+      <tbody>
+        <tr><td>Your name, email address and profile picture link, from Google</td><td>Firebase Authentication, so you can sign in again</td><td>Until you ask for your account to be deleted</td></tr>
+        <tr><td>A count of today's model calls, stored under a random ID rather than your name or email</td><td>Firestore, in Mumbai (asia-south1)</td><td>90 days, then deleted</td></tr>
+        <tr><td>The quiz written for you, with its answers and, for a job posting, the role, skills and source links</td><td>Firestore</td><td>One hour, then deleted</td></tr>
+        <tr><td>A count of your quizzes this hour, stored under a scrambled form of your IP address that changes every hour</td><td>Firestore</td><td>Two hours, then deleted</td></tr>
+      </tbody>
+    </table>
+
+    <h2>The material you give it</h2>
+    <p>Your file, link or text is <strong>not stored</strong> by this app. It's held in memory while the quiz is written, then discarded. It's never written to disk or to the logs.</p>
+    <p>To write the quiz, the material is sent to Google's Gemini model on Vertex AI, part of Google Cloud. Links are fetched by Google, not by this app. For a job posting, its key skills, but not the posting itself, are searched with Google Search. Google's terms for Vertex AI say it doesn't use this data to train its models. See <a href="https://cloud.google.com/vertex-ai/generative-ai/docs/data-governance">Google's data governance page</a>.</p>
+    <p>Requests normally go to Google's Mumbai region. When that region is busy, they are sent to Google's global endpoint instead, and may be processed outside India.</p>
+    <p>Please don't upload anything confidential.</p>
+
+    <h2>Cookies and tracking</h2>
+    <p>There are no analytics, adverts or tracking cookies. If you sign in, Firebase keeps your sign-in in your browser's storage, so you stay signed in. Signing out removes it.</p>
+
+    <h2>Who processes your data</h2>
+    <ul>
+      <li><strong>Google Cloud</strong> runs the API, the database, the AI model and the logs.</li>
+      <li><strong>Firebase</strong>, also Google, handles sign-in.</li>
+      <li><strong>Cloudflare</strong> serves this page.</li>
+    </ul>
+
+    <h2>Your choices</h2>
+    <p>To have your account and its records deleted, or to ask what's held about you, <a href="https://github.com/deveshh-singh/gcp-enablement-coach/issues/new?title=Privacy%20request">open a request on GitHub</a>. Don't include personal details there. I'll reply with a private way to confirm it's you.</p>
+
+    <p><small>Last updated 30 November 2026.</small></p>
+  </main>
+
+  <footer>
+    <nav aria-label="About this site">
+      <a href="/">Home</a>
+      <a href="/engineering.html">How it's built</a>
+      <a href="/terms.html">Terms</a>
+    </nav>
+  </footer>
+</div>
+</body>
+</html>

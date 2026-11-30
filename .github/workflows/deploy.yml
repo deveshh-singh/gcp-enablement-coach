@@ -1,0 +1,125 @@
+# Ships main: build once, deploy to staging, test it, then release to production
+# behind a manual approval, with no traffic until the new revision passes its checks.
+#
+# No Google key is stored anywhere. GitHub signs a short-lived token for this run, and
+# Workload Identity Federation swaps it for Google credentials, but only for this
+# repository's main branch (see infra/github.tf).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits rather than racing an older one.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGION: asia-south1
+  IMAGE: asia-south1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/coach/coach-api
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build and push the image
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - run: gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+      - run: |
+          docker build --build-arg APP_VERSION=${{ steps.version.outputs.version }} \
+            -t "$IMAGE:${{ steps.version.outputs.version }}" .
+          docker push "$IMAGE:${{ steps.version.outputs.version }}"
+
+  staging:
+    name: Deploy to staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - id: deploy
+        run: |
+          gcloud run services update coach-api-staging --region "$REGION" \
+            --image "$IMAGE:${{ needs.build.outputs.version }}" --quiet
+          echo "url=$(gcloud run services describe coach-api-staging --region "$REGION" --format='value(status.url)')" >> "$GITHUB_OUTPUT"
+      - name: Smoke test staging
+        run: scripts/smoke.sh "${{ steps.deploy.outputs.url }}" "${{ needs.build.outputs.version }}"
+
+  production:
+    name: Release to production
+    needs: [build, staging]
+    runs-on: ubuntu-latest
+    # The "production" environment requires an approval in GitHub before this runs.
+    environment:
+      name: production
+      url: https://coach.devesh-singh.com
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Deploy a new revision that takes no traffic yet
+        run: |
+          gcloud run services update coach-api --region "$REGION" \
+            --image "$IMAGE:${{ needs.build.outputs.version }}" \
+            --no-traffic --tag candidate --quiet
+      - name: Smoke test the candidate at its own address
+        run: |
+          url=$(gcloud run services describe coach-api --region "$REGION" --format=json \
+            | jq -r '.status.traffic[] | select(.tag=="candidate") | .url')
+          scripts/smoke.sh "$url" "${{ needs.build.outputs.version }}"
+      - name: Move all traffic to the candidate
+        run: gcloud run services update-traffic coach-api --region "$REGION" --to-tags candidate=100 --quiet
+      - name: Smoke test the live API
+        run: scripts/smoke.sh "${{ vars.API_URL }}" "${{ needs.build.outputs.version }}"
+
+  page:
+    name: Publish the page to Cloudflare
+    needs: production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+      - name: The live page has the new security headers
+        run: scripts/smoke_page.sh https://coach.devesh-singh.com

@@ -51,3 +51,21 @@
 
 ## Next
 - Chat grounded in the material.
+
+## Production readiness (1.0.0)
+- Quizzes and per-visitor limits moved from memory to Firestore, with TTL. The service
+  had been pinned to one instance, which hid the problem; it can now run three.
+- Concurrency tests against the Firestore emulator found that ten requests at once
+  exhausted the client's own commit retries with a `ValueError` the code didn't catch.
+  Contention is now retried with exponential backoff and full jitter.
+- CI and keyless CD (Workload Identity Federation), staging, a no-traffic candidate
+  revision with smoke tests, and an approval before production.
+- Terraform for all infrastructure, importing what was made by hand. The dry run showed
+  50 to add, 3 to change and 0 to destroy.
+- An IAM audit found `secretmanager.secretAccessor` on the runtime account with no
+  secrets in use.
+- SLO of 99% over 28 days, burn-rate alerts, uptime checks, log-based metrics, dashboard.
+- Evaluation with a model judge: 50 of 50 answers supported, injection ignored, and the
+  model placed the answer first 22 times in 50 and never fourth, which confirms the shuffle.
+- CSP without unsafe-inline, HSTS, hashed lockfiles, pinned actions, CodeQL, Dependabot.
+- Privacy, terms and "How it's built" pages. Runbook, ADRs, changelog and a learning checklist.

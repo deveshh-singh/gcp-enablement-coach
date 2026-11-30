@@ -3,21 +3,22 @@
 Nothing here talks to Google. The model call and the budget are passed in, so the
 tests can run without a network connection or any cloud account.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import random
-import threading
 import time
 import uuid
-from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Protocol
 
 from app.budget import DAY_USED, USER_USED, Budget, MemoryBudget
 from app.sources import MIN_MATERIAL_CHARS, Unreadable
+from app.store import MemoryQuizStore, MemoryVisitorCounter, QuizStore, VisitorCounter
 
 logger = logging.getLogger("coach")
 
@@ -71,7 +72,7 @@ class NoValidQuiz(Exception):
 
 
 class QuizNotFound(Exception):
-    """The quiz has expired or the server has restarted."""
+    """The quiz has expired, or the ID was never issued."""
 
 
 class WrongAnswerCount(Exception):
@@ -149,6 +150,8 @@ class Coach:
         shuffle: Callable[[list], None] = random.shuffle,
         preparer: JobPreparer | None = None,
         samples: dict[str, dict] | None = None,
+        quizzes: QuizStore | None = None,
+        visitors: VisitorCounter | None = None,
     ):
         self._write = write
         self._preparer = preparer
@@ -156,10 +159,9 @@ class Coach:
         self._limits = limits
         self._clock = clock
         self._shuffle = shuffle
-        self._lock = threading.Lock()
-        self._quizzes: OrderedDict[str, dict] = OrderedDict()
+        self._quizzes = quizzes or MemoryQuizStore(limits.quiz_lifetime_seconds, limits.max_stored_quizzes, clock)
+        self._visitors = visitors or MemoryVisitorCounter(clock)
         self._samples = load_samples() if samples is None else samples
-        self._visitors: dict[str, list[float]] = {}
 
     def spend_call(self, user: str, units: int = 1) -> None:
         """Pay for a model call, or stop if a daily limit has been reached."""
@@ -206,19 +208,11 @@ class Coach:
     def check_visitor(self, visitor: str) -> None:
         """Allow a limited number of quizzes per visitor per hour.
 
-        This is held in memory, so it resets on a restart. The daily budget is the
-        limit that protects the cost; this one stops one visitor using all of it.
+        The daily budget is the limit that protects the cost; this one stops one
+        visitor using all of it.
         """
-        now = self._clock()
-        with self._lock:
-            recent = [t for t in self._visitors.get(visitor, []) if now - t < 3_600]
-            if len(recent) >= self._limits.visitor_quizzes_per_hour:
-                self._visitors[visitor] = recent
-                raise VisitorLimitReached()
-            recent.append(now)
-            self._visitors[visitor] = recent
-            if len(self._visitors) > 5_000:
-                self._visitors.clear()
+        if not self._visitors.allow(visitor, self._limits.visitor_quizzes_per_hour):
+            raise VisitorLimitReached()
 
     def quiz_from_material(self, material: str, user: str, title: str = "the material provided") -> dict:
         """Return a quiz on a visitor's own material. The material is not kept.
@@ -228,19 +222,19 @@ class Coach:
         """
         job = self._job_in(material, user)
         if job:
+            assert self._preparer is not None  # a job is only found with a preparer
             notes = self._research(job, user)
             if notes:
                 job["sources"] = notes["sources"]
-                questions = self._write_questions(
-                    job["role"], notes["notes"], user, self._preparer.write_job_questions
-                )
+                questions = self._write_questions(job["role"], notes["notes"], user, self._preparer.write_job_questions)
                 return self._stored_quiz(questions, job)
         return self._stored_quiz(self._write_questions(title, material, user), None)
 
     def _stored_quiz(self, questions: list[dict], job: dict | None) -> dict:
-        quiz_id = self._store(CUSTOM, questions, job)
-        with self._lock:
-            return self._public(quiz_id, self._quizzes[quiz_id])
+        quiz = {"topic": CUSTOM, "questions": questions, "job": job}
+        quiz_id = uuid.uuid4().hex
+        self._quizzes.save(quiz_id, quiz)
+        return self._public(quiz_id, quiz)
 
     def _job_in(self, material: str, user: str) -> dict | None:
         """Return the role and key skills if this is a job posting.
@@ -272,6 +266,7 @@ class Coach:
     def _research(self, job: dict, user: str) -> dict | None:
         """Search the web for the skills. If that fails, the caller falls back to
         an ordinary quiz on the posting, which is better than no quiz."""
+        assert self._preparer is not None
         self.spend_call(user, SEARCH_COST)
         try:
             notes = self._preparer.research(job["role"], job["topics"])
@@ -297,7 +292,7 @@ class Coach:
             raise WrongAnswerCount(f"{len(answers)} of {len(questions)}")
 
         results = []
-        for question, given in zip(questions, answers):
+        for question, given in zip(questions, answers, strict=True):
             results.append(
                 {
                     "question": question["question"],
@@ -316,16 +311,12 @@ class Coach:
 
     def full_quiz(self, quiz_id: str) -> dict:
         """Return a stored quiz with its answers. Never send this to a browser."""
-        with self._lock:
-            self._forget_expired()
-            quiz = self._quizzes.get(quiz_id)
+        quiz = self._quizzes.load(quiz_id)
         if quiz is None:
             raise QuizNotFound(quiz_id)
         return quiz
 
-    def _write_questions(
-        self, title: str, material: str, user: str, write: Write | None = None
-    ) -> list[dict]:
+    def _write_questions(self, title: str, material: str, user: str, write: Write | None = None) -> list[dict]:
         write = write or self._write
         for attempt in range(1, self._limits.attempts_per_quiz + 1):
             self.spend_call(user)
@@ -335,28 +326,20 @@ class Coach:
                 for question in chosen:
                     question["options"] = list(question["options"])
                     self._shuffle(question["options"])
-                logger.info("quiz written on attempt %s", attempt)
+                logger.info(
+                    "quiz written on attempt %s",
+                    attempt,
+                    extra={"event": "questions_written", "attempts": attempt},
+                )
                 return chosen
-            logger.warning("attempt %s gave %s valid questions", attempt, len(valid))
+            logger.warning(
+                "attempt %s gave %s valid questions",
+                attempt,
+                len(valid),
+                extra={"event": "questions_rejected", "attempts": attempt},
+            )
+        logger.error("no valid quiz", extra={"event": "no_valid_quiz", "attempts": self._limits.attempts_per_quiz})
         raise NoValidQuiz(title)
-
-    def _store(self, topic: str, questions: list[dict], job: dict | None = None) -> str:
-        quiz_id = uuid.uuid4().hex
-        with self._lock:
-            self._quizzes[quiz_id] = {
-                "topic": topic,
-                "questions": questions,
-                "created": self._clock(),
-                "job": job,
-            }
-            while len(self._quizzes) > self._limits.max_stored_quizzes:
-                self._quizzes.popitem(last=False)
-        return quiz_id
-
-    def _forget_expired(self) -> None:
-        oldest_allowed = self._clock() - self._limits.quiz_lifetime_seconds
-        for quiz_id in [k for k, q in self._quizzes.items() if q["created"] < oldest_allowed]:
-            del self._quizzes[quiz_id]
 
     @staticmethod
     def _public(quiz_id: str, quiz: dict) -> dict:
@@ -364,8 +347,5 @@ class Coach:
             "quiz_id": quiz_id,
             "topic": quiz["topic"],
             "job": quiz.get("job"),
-            "questions": [
-                {"question": q["question"], "options": q["options"]}
-                for q in quiz["questions"]
-            ],
+            "questions": [{"question": q["question"], "options": q["options"]} for q in quiz["questions"]],
         }

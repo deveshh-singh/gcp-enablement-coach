@@ -1,0 +1,50 @@
+# Tool settings only. Dependencies are in requirements.in and requirements-dev.in,
+# compiled with hashes into the matching .txt files (see CONTRIBUTING.md).
+[project]
+name = "enablement-coach"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = [".venv", "infra"]
+
+[tool.ruff.lint]
+# Errors, likely bugs, imports, modern syntax, security checks and simplifications.
+select = ["E", "F", "W", "B", "I", "UP", "S", "SIM", "C4", "RUF"]
+ignore = [
+    "S101",   # assert is how pytest checks things
+    "RUF001", # the page's text uses typographic quotes on purpose
+    "B008",   # FastAPI's documented way to declare an upload is `file: UploadFile = File()`
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108", "RUF012"]  # fake tokens, temporary paths, recording fakes
+"evals/*" = ["S311"]                  # random sampling, not cryptography
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+no_implicit_optional = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: drives the real page in a browser (needs Playwright's Chromium)"]
+addopts = "-m 'not e2e'"
+filterwarnings = ["ignore::DeprecationWarning:starlette.*", "ignore:.*httpx2.*"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# The one file that talks to Gemini over the network is covered by evals/, not unit tests.
+omit = ["app/gemini.py"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
