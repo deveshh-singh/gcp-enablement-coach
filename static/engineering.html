@@ -115,7 +115,7 @@
       <thead><tr><th>Layer</th><th>What it proves</th></tr></thead>
       <tbody>
         <tr><td>Unit tests, with a fake model</td><td>Validation, marking, limits, sign-in, uploads, retries and every error message, in about a second, with at least 90% coverage required.</td></tr>
-        <tr><td>Firestore emulator tests</td><td>The limits hold when ten requests arrive at once. This found a real bug: under contention, Firestore's client gave up and raised an error the retry code didn't catch.</td></tr>
+        <tr><td>Firestore emulator tests</td><td>A limit is never exceeded, even with ten requests at the same moment, and everyone is served at a realistic load. These found a real bug: under contention, Firestore's client retried immediately, gave up, and raised an error the code didn't catch.</td></tr>
         <tr><td>Browser tests, Playwright</td><td>A guest and a signed-in visitor complete a quiz. The page breaks no security policy, has no serious accessibility problems (axe), and doesn't scroll sideways on a phone.</td></tr>
         <tr><td>Smoke tests, after every deploy</td><td>The new release answers, Firestore is reachable, sign-in is enforced and the security headers are present, before it takes any traffic.</td></tr>
         <tr><td>Evaluation, with real Gemini</td><td>Question quality, run before a prompt or model change.</td></tr>

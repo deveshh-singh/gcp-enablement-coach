@@ -197,12 +197,19 @@ production unless it says so.
 ### 2.2 The Firestore bug you found
 
 - [ ] `make emulator` in one terminal, `make test-firestore` in another.
-- [ ] In `app/budget.py`, make `is_contention` return only `isinstance(error, Aborted)`, which
-      is how it was before. Run `pytest tests/test_store.py -k concurrency`. Watch some requests
-      fail with "Failed to commit transaction in 5 attempts". Undo it.
-- [ ] **Concept:** optimistic concurrency. Firestore lets transactions run, and if two touch
-      the same document, one is told to retry. Under real load, retries need growing random
-      waits, or the same requests collide again. Read `backoff` in `app/budget.py`.
+- [ ] In `app/firestore_db.py`, make `is_contention` return only `isinstance(error, Aborted)`,
+      which is how it was before. Run `pytest tests/test_store.py -k contention` a few times.
+      Watch some requests fail with "Failed to commit transaction". Undo it.
+- [ ] Now change `transaction()` to return `client.transaction()` (the library's default of
+      five immediate retries). Run `pytest tests/test_store.py -k "heavy or realistic"` ten
+      times in a loop and time it. It gets slower and sometimes fails. Undo it.
+- [ ] **Concept:** contention. When two transactions touch the same document, one has to
+      retry. Retrying at once makes the same requests collide again. Growing random waits
+      ("exponential backoff with full jitter") spread them out. Read `backoff` in
+      `app/firestore_db.py`.
+- [ ] **Concept:** safety versus progress. The tests check separately that a limit is never
+      exceeded (always), and that everyone gets an answer (at a realistic load). Under extreme
+      load, refusing a request is the safe failure.
 - [ ] **Concept:** this bug was invisible with a fake. Testing against the real database's
       emulator is what found it. This is your best interview story. Learn to tell it in a minute.
 
@@ -311,9 +318,12 @@ can't trigger model calls at all. *Point to:* `app/budget.py`, ADR 3.
 **"Tell me about a bug you found."**
 Concurrency tests against the Firestore emulator. With ten requests at once, the client
 library's own retries ran out and it raised a `ValueError`, not the `Aborted` my code
-expected, so requests failed. The limits held, but users would have seen errors. I made
-contention detection cover both and added exponential backoff with full jitter. A fake
-database would never have shown it. *Point to:* `is_contention`, the test, ADR 3.
+expected, so requests failed. The limits held, but users would have seen errors. My first
+fix passed locally, then failed now and then in CI. The real cause was that the library
+retries immediately, so colliding requests collide again. I made it commit once and route
+every retry through exponential backoff with full jitter. I also split the test into
+safety (a limit is never exceeded) and progress (everyone is served at a realistic load).
+A fake database would never have shown any of it. *Point to:* `app/firestore_db.py`, ADR 3.
 
 **"What was wrong with keeping state in memory?"**
 Cloud Run can run several instances and stops idle ones. A quiz written on one instance

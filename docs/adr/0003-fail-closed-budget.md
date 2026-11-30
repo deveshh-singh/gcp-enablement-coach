@@ -25,3 +25,10 @@ whenever Cloud Run likes, so a count kept in memory resets and isn't shared.
   client library gave up after five commit attempts and raised a `ValueError` the
   retry didn't catch. The limit held, but requests failed. `is_contention` now treats
   that as contention too.
+- That fix still failed now and then on CI. The library's own five retries happen
+  immediately, so requests that collided collide again. Transactions now make one
+  commit attempt (`firestore_db.transaction`), and every retry goes through
+  `retry_when_contended`, which waits a random, growing time, up to 20 tries.
+- The tests separate two promises. **Safety**: a limit is never exceeded, at any load.
+  **Progress**: at a realistic load, everyone gets an answer. At an extreme load on one
+  document, a request may still give up and is refused, which costs nothing.

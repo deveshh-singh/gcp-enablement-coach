@@ -19,7 +19,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from app.firestore_db import collection_name, firestore_client, retry_when_contended
+from app.firestore_db import collection_name, firestore_client, retry_when_contended, transaction
 
 
 class QuizStore(Protocol):
@@ -140,7 +140,7 @@ class FirestoreVisitorCounter:
             )
             return "ok"
 
-        return retry_when_contended(lambda: take(client.transaction())) == "ok"
+        return retry_when_contended(lambda: take(transaction(client))) == "ok"
 
 
 def ping(client_factory: Callable[[], Any] = firestore_client) -> None:

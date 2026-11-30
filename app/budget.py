@@ -114,4 +114,4 @@ class FirestoreBudget:
                 transaction.set(person, {"model_calls": user_used + 1, "expires_at": expires})
             return result
 
-        return firestore_db.retry_when_contended(lambda: take(client.transaction()))
+        return firestore_db.retry_when_contended(lambda: take(firestore_db.transaction(client)))
