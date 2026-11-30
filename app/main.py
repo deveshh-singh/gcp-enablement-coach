@@ -69,6 +69,8 @@ CONTENT_SECURITY_POLICY = (
     "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
+SITE_FILE_TYPES = {".css": "text/css", ".js": "text/javascript", ".html": "text/html", ".png": "image/png"}
+
 # Browsers remember to use HTTPS for this address for a year.
 STRICT_TRANSPORT = "max-age=31536000; includeSubDomains"
 
@@ -293,14 +295,19 @@ def create_app(
     def favicon() -> FileResponse:
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
-    @app.get("/{page}.{suffix}", include_in_schema=False)
-    def static_file(page: str, suffix: str) -> FileResponse:
-        # The same files Cloudflare serves, so staging is a whole site on its own.
-        allowed = {"css": "text/css", "js": "text/javascript", "html": "text/html", "png": "image/png"}
-        path = STATIC / f"{page}.{suffix}"
-        if suffix not in allowed or not page.replace("-", "").isalnum() or not path.is_file():
+    # The same files Cloudflare serves, so staging is a whole site on its own. The list
+    # is read once at startup, and a request can only pick a name from it, so no path
+    # is ever built from what the visitor sent.
+    site_files = {
+        path.name: (path, SITE_FILE_TYPES[path.suffix]) for path in STATIC.iterdir() if path.suffix in SITE_FILE_TYPES and path.is_file()
+    }
+
+    @app.get("/{name}", include_in_schema=False)
+    def static_file(name: str) -> FileResponse:
+        if name not in site_files:
             raise HTTPException(404, "Not found.")
-        return FileResponse(path, media_type=allowed[suffix])
+        path, media_type = site_files[name]
+        return FileResponse(path, media_type=media_type)
 
     @app.get(HEALTH_PATH)
     def health() -> dict:

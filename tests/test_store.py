@@ -12,7 +12,7 @@ import uuid
 
 import pytest
 
-from app import store
+from app import firestore_db, store
 from app.budget import DAY_USED, OK, FirestoreBudget
 from app.coach import QuizNotFound
 from tests.helpers import LONG_TEXT, USER, Clock, make_coach
@@ -75,8 +75,8 @@ def test_visitor_documents_do_not_reveal_the_address():
 
 
 def test_collection_names_carry_the_environment_prefix(monkeypatch):
-    monkeypatch.setattr(store, "settings", dataclasses.replace(store.settings, firestore_prefix="staging-"))
-    assert store.collection_name("quizzes") == "staging-quizzes"
+    monkeypatch.setattr(firestore_db, "settings", dataclasses.replace(firestore_db.settings, firestore_prefix="staging-"))
+    assert firestore_db.collection_name("quizzes") == "staging-quizzes"
 
 
 # Against the Firestore emulator.
@@ -128,7 +128,7 @@ def test_firestore_visitor_limit_holds_under_concurrency(firestore_client):
 
 @needs_emulator
 def test_firestore_budget_never_overspends_under_concurrency(firestore_client, monkeypatch):
-    monkeypatch.setattr(store, "firestore_client", lambda: firestore_client)
+    monkeypatch.setattr(firestore_db, "firestore_client", lambda: firestore_client)
     budget = FirestoreBudget(daily_calls=5, user_calls=100, collection=f"usage-{uuid.uuid4().hex}")
     results: list[str] = []
 
