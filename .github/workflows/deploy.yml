@@ -9,6 +9,13 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Changes that don't alter what runs don't need a release. Terraform is applied by hand
+    # (see LEARNING-CHECKLIST.md), and the page's own files live in static/, so they still deploy.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "infra/**"
+      - "evals/**"
   workflow_dispatch:
 
 permissions:

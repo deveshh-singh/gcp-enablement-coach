@@ -110,6 +110,7 @@ resource "google_cloud_run_v2_service" "api" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image, # set by the Deploy workflow
+      template[0].revision,            # each deploy names its revision
       traffic,                         # moved by the Deploy workflow
       client,
       client_version,

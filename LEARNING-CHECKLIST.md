@@ -299,6 +299,10 @@ so the stored JSON never matched the code. The fix was to write the dashboard th
 API returns it. A plan that always shows a change trains you to ignore plans, which is
 how a real change slips through.
 
+The same happened with the service: every pipeline deploy names its revision, and the next
+plan wanted to clear the name. `template[0].revision` joined `ignore_changes` in `infra/run.tf`,
+next to the image, because the pipeline owns both.
+
 ### 1.11 Turn on the last alerts
 
 > **Done on 30 November 2026, in code instead of the console.** Error Reporting's
