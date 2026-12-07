@@ -1,6 +1,6 @@
 # The API's container. CI builds it once, and the same image goes to staging and then
 # production, so what was tested is exactly what runs.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Print logs straight away so they reach Cloud Logging, and don't write .pyc files.
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
